@@ -369,30 +369,28 @@ export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepSco
   const actualSleepMinutes = night.total_duration_minutes + falseWakeMinutes;
   const targetMinutes = expect.nightSleepHours.ideal * 60;
 
-  // === 1. DURATION SCORE (0-35) ===
+  // === 1. DURATION SCORE (0-30) ===
   const durationRatio = actualSleepMinutes / targetMinutes;
   let durationScore: number;
-  if (durationRatio >= 0.95) durationScore = 35;
-  else if (durationRatio >= 0.85) durationScore = 30;
-  else if (durationRatio >= 0.75) durationScore = 25;
-  else if (durationRatio >= 0.65) durationScore = 20;
-  else if (durationRatio >= 0.50) durationScore = 15;
-  else durationScore = Math.round(durationRatio * 30);
+  if (durationRatio >= 0.95) durationScore = 30;
+  else if (durationRatio >= 0.85) durationScore = 26;
+  else if (durationRatio >= 0.75) durationScore = 22;
+  else if (durationRatio >= 0.65) durationScore = 18;
+  else if (durationRatio >= 0.50) durationScore = 14;
+  else durationScore = Math.round(durationRatio * 26);
 
-  // === 2. CONTINUITY SCORE (0-35) ===
-  // Age-adjusted: expected wakes don't count against the score.
-  // Only wakes beyond the expected count AND wakes longer than normal penalize.
-  // Wakes the baby settled from without a parent visit are a skill, not a
-  // disruption: they never count toward "extra" wakes, and running long costs
-  // half (the lost sleep already shows up in Duration).
-  let continuityScore = 35;
+  // === 2. CONTINUITY SCORE (0-40) ===
+  // Every parent-assisted wake (parent_visit, taken_out, or unknown when camera
+  // activity wasn't covered) counts progressively against Continuity so night
+  // quality for parents and progress over time show up clearly:
+  //   1st = -5, 2nd = -10 (-15 total), 3rd = -15 (-30 total), 4th = -20 (-50 -> floor 0)
+  // Self-settled wakes carry 0 visit penalty, and running long costs half.
+  let continuityScore = 40;
 
   const totalWakes = realWakes.length;
   const disruptiveWakes = totalWakes - counts.self_settled;
-  const excessWakeCount = Math.max(0, disruptiveWakes - expect.expectedWakes);
-
-  // -5 per excess wake, capped at -20
-  const excessWakePenalty = Math.min(excessWakeCount * 5, 20);
+  const rawAssistedPenalty = (5 * disruptiveWakes * (disruptiveWakes + 1)) / 2;
+  const excessWakePenalty = Math.min(rawAssistedPenalty, 40);
   continuityScore -= excessWakePenalty;
 
   // -1 per 5 minutes a wake runs past the normal duration, capped at -5 per wake
@@ -406,20 +404,20 @@ export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepSco
   }
   continuityScore = Math.max(0, continuityScore - longWakePenalty);
 
-  // === 3. LONGEST STRETCH SCORE (0-15) ===
+  // === 3. LONGEST STRETCH SCORE (0-20) ===
   const longestStretchSpan = findLongestStretch(night, wakes);
   const longestStretch = longestStretchSpan?.duration_minutes ?? 0;
   const longestHours = longestStretch / 60;
   const expectedStretch = expectedStretchHours(adjAge);
   const stretchRatio = longestHours / expectedStretch;
   let stretchScore: number;
-  if (stretchRatio >= 1.0) stretchScore = 15;
-  else if (stretchRatio >= 0.8) stretchScore = 12;
-  else if (stretchRatio >= 0.6) stretchScore = 9;
-  else if (stretchRatio >= 0.4) stretchScore = 6;
-  else stretchScore = 3;
+  if (stretchRatio >= 1.0) stretchScore = 20;
+  else if (stretchRatio >= 0.8) stretchScore = 16;
+  else if (stretchRatio >= 0.6) stretchScore = 12;
+  else if (stretchRatio >= 0.4) stretchScore = 8;
+  else stretchScore = 4;
 
-  // === 4. TIMING SCORE (0-15) ===
+  // === 4. TIMING SCORE (0-10) ===
   // The age table gives an evidence-based range; a deliberately chosen family
   // bedtime outside it widens the range rather than being penalized.
   const bedtimeLocalMs = night.night_start * 1000 - tzOffset * 60 * 1000;
@@ -433,12 +431,12 @@ export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepSco
 
   let timingScore: number;
   if (bedtimeLocalHour >= idealStart && bedtimeLocalHour <= idealEnd) {
-    timingScore = 15;
+    timingScore = 10;
   } else {
     const distance = bedtimeLocalHour < idealStart
       ? idealStart - bedtimeLocalHour
       : bedtimeLocalHour - idealEnd;
-    timingScore = Math.max(0, 15 - Math.round(distance * 5));
+    timingScore = Math.max(0, 10 - Math.round(distance * 4));
   }
 
   const totalScore = durationScore + continuityScore + stretchScore + timingScore;

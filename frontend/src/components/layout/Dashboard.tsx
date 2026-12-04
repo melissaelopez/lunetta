@@ -310,16 +310,16 @@ export function Dashboard() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0d24]">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50 dark:bg-[#0b0d24]">
       <Nav />
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto max-w-5xl px-3 py-4 sm:px-4 sm:py-6">
         {/* Header */}
-        <div className="mb-6 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
+        <div className="mb-5 space-y-3 sm:mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
               {baby && (
                 <>
-                  <h1 className="text-xl font-bold text-slate-800 dark:text-white sm:text-2xl">{baby.name}</h1>
+                  <h1 className="truncate text-xl font-bold text-slate-800 dark:text-white sm:text-2xl">{baby.name}</h1>
                   <p className="text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
                     {formatAge(baby.birthdate)} old
                     {settings.prematureWeeks > 0 && (
@@ -331,7 +331,7 @@ export function Dashboard() {
                 </>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 onClick={() => setSettingsOpen(true)}
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
@@ -344,7 +344,7 @@ export function Dashboard() {
                 onClick={goToLastNight}
                 disabled={findingLastNight}
                 title={lastNightDate ? `Jump to most recent completed night with data (${DateTime.fromISO(lastNightDate).toFormat('EEE, MMM d')})` : 'Jump to most recent completed night with data'}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-60 ${
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-60 ${
                   isOnLastNight
                     ? 'bg-indigo-600 text-white'
                     : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-indigo-950/70 dark:text-indigo-200 dark:hover:bg-indigo-900/70'
@@ -358,7 +358,7 @@ export function Dashboard() {
                 onClick={goToTonight}
                 disabled={!currentLiveNight}
                 title={currentLiveNight ? `View night in progress (${DateTime.fromISO(currentLiveNight).toFormat('EEE, MMM d')})` : `No night in progress yet (starts at ${bedtimeLabel})`}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   isNightInProgress
                     ? 'bg-indigo-600 text-white'
                     : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-indigo-950/70 dark:text-indigo-200 dark:hover:bg-indigo-900/70'
@@ -399,7 +399,7 @@ export function Dashboard() {
         {isNightInProgress ? (
           /* LIVE NIGHT IN PROGRESS MODE */
           <div className="grid gap-4 lg:grid-cols-3">
-            <div className="col-span-full lg:col-span-2">
+            <div className="col-span-full min-w-0 lg:col-span-2">
               <NightInProgressCard
                 baby={baby}
                 nightDate={effectiveDate}
@@ -414,7 +414,7 @@ export function Dashboard() {
                 onSelectDate={setDate}
               />
             </div>
-            <div className="col-span-full flex flex-col gap-4 lg:col-span-1">
+            <div className="col-span-full flex min-w-0 flex-col gap-4 lg:col-span-1">
               <SleepFactorsCard
                 baby={baby}
                 nightDate={effectiveDate}
@@ -431,7 +431,7 @@ export function Dashboard() {
           /* HISTORY MODE */
           <div className="grid gap-4 lg:grid-cols-3">
             {scoreError && !loading && (
-              <div className="col-span-full">
+              <div className="col-span-full min-w-0">
                 <ErrorState title="Couldn't load this night from Nanit" message={scoreError} onRetry={refetch} />
               </div>
             )}
@@ -442,7 +442,7 @@ export function Dashboard() {
               wakeHour={settings.wakeHour}
               onOpenSettings={() => setSettingsOpen(true)}
             />
-            <div className="col-span-full flex flex-col gap-4 lg:col-span-1">
+            <div className="col-span-full flex min-w-0 flex-col gap-4 lg:col-span-1">
               <SleepFactorsCard
                 baby={baby}
                 nightDate={effectiveDate}

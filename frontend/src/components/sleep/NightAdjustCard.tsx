@@ -90,7 +90,7 @@ export function NightAdjustCard({ baby, night, loading, onSaved }: Props) {
     }
   };
 
-  const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200';
+  const inputClass = 'w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 sm:px-2 sm:py-1.5';
 
   return (
     <Card
@@ -104,25 +104,25 @@ export function NightAdjustCard({ baby, night, loading, onSaved }: Props) {
         )
       }
     >
-      <p className="mb-3 text-xs text-slate-600 dark:text-slate-400">
+      <p className="mb-3 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
         Nanit missed the start or end of the night? Set the real times and the score, timeline, trend, and insights will use them.
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <div>
+        <div className="min-w-0">
           <label className="mb-1 block text-[10px] uppercase tracking-wide text-slate-500">Fell asleep</label>
           <input type="datetime-local" value={start} onChange={e => setStart(e.target.value)} className={inputClass} />
           <p className="mt-1 text-[10px] text-slate-400">Nanit detected {DateTime.fromFormat(detectedStart, INPUT_FMT).toFormat('h:mm a')}</p>
         </div>
-        <div>
+        <div className="min-w-0">
           <label className="mb-1 block text-[10px] uppercase tracking-wide text-slate-500">Woke for the day</label>
           <input type="datetime-local" value={end} onChange={e => setEnd(e.target.value)} className={inputClass} />
           <p className="mt-1 text-[10px] text-slate-400">Nanit detected {DateTime.fromFormat(detectedEnd, INPUT_FMT).toFormat('h:mm a')}</p>
         </div>
-        <div className="flex gap-2 sm:pb-5">
+        <div className="flex flex-wrap gap-2 sm:pb-5">
           <button
             onClick={save}
             disabled={saving || !dirty}
-            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40 sm:flex-initial sm:py-1.5"
           >
             {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
           </button>
@@ -130,7 +130,7 @@ export function NightAdjustCard({ baby, night, loading, onSaved }: Props) {
             <button
               onClick={reset}
               disabled={saving}
-              className="flex items-center gap-1.5 rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-300 disabled:opacity-40 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-200 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-300 disabled:opacity-40 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 sm:flex-initial sm:py-1.5"
               title="Go back to what Nanit detected"
             >
               <RotateCcw size={12} /> Reset

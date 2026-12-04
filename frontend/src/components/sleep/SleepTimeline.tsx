@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Play, Video } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Play, Video } from 'lucide-react';
 import { Card } from '../common/Card';
 import { formatDuration } from '../../utils/date';
 import { errorMessage } from '../../utils/errors';
@@ -155,7 +155,7 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
           : `Awake ${formatDuration(w.duration_minutes)} · ${formatTime(w.start)}–${formatTime(w.end)} · ${WAKE_STYLE[w.response].label}${w.source === 'parent' ? ' (you set this)' : ''}`,
         wake: w,
       })),
-    ];
+    ].sort((a, b) => a.start - b.start || (a.kind === 'sleep' ? -1 : 1));
 
     const checkIns = (sleepScore.details.check_ins ?? []).map(c => ({
       time: c.time,
@@ -185,21 +185,25 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
       }
     }
 
-    // Hour markers; on narrow screens only every other one is shown
+    // Hour markers; drop extreme-edge labels so they don't clip outside the card on mobile
     const markers: { label: string; left: number }[] = [];
     let t = Math.ceil(start / 3600) * 3600;
     while (t < end) {
-      const d = new Date(t * 1000);
-      const h = d.getHours();
-      const label = h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`;
-      markers.push({ label, left: pos(t) });
+      const pct = pos(t);
+      if (pct >= 4 && pct <= 96) {
+        const d = new Date(t * 1000);
+        const h = d.getHours();
+        const label = h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`;
+        markers.push({ label, left: pct });
+      }
       t += 3600;
     }
 
     return { bars, hours: markers, checkIns, longestStretch };
   }, [sleepScore]);
 
-  const selectedBar = bars.find(b => b.id === selected) ?? null;
+  const selectedBarIndex = bars.findIndex(b => b.id === selected);
+  const selectedBar = selectedBarIndex >= 0 ? bars[selectedBarIndex] : null;
   const selectedCheckIn = selected?.startsWith('c') ? checkIns[Number(selected.slice(1))] : null;
   const selectedStretch = selected === 'longest-stretch' ? longestStretch : null;
 
@@ -234,7 +238,7 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
 
   if (loading) {
     return (
-      <Card title="Sleep Timeline">
+      <Card title="Sleep Timeline" className="col-span-full">
         <div className="h-16 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-700" />
       </Card>
     );
@@ -242,18 +246,30 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
 
   if (!sleepScore || bars.length === 0) {
     return (
-      <Card title="Sleep Timeline">
+      <Card title="Sleep Timeline" className="col-span-full">
         <p className="py-6 text-center text-sm text-slate-400">No sleep data</p>
       </Card>
     );
   }
 
   const wakes = sleepScore.details.wakes ?? [];
+  const wakeBars = bars.filter(b => b.kind === 'awake' && b.wake);
   const used = new Set(wakes.map(w => w.response));
   const canEdit = !!baby && !!onSaved && !!sleepScore.details.wakes;
+  const mobileHourStep = hours.length > 10 ? 3 : 2;
 
   const selectItem = (id: string) => {
     setSelected(prev => (prev === id ? null : id));
+    setActiveClipUid(null);
+    setPlayingClipUid(null);
+  };
+
+  const stepBar = (delta: number) => {
+    if (bars.length === 0) return;
+    const nextIdx = selectedBarIndex < 0
+      ? 0
+      : (selectedBarIndex + delta + bars.length) % bars.length;
+    setSelected(bars[nextIdx].id);
     setActiveClipUid(null);
     setPlayingClipUid(null);
   };
@@ -273,10 +289,10 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
   };
 
   const chip = (active: boolean) =>
-    `rounded-md px-2 py-1 text-[11px] font-medium transition disabled:opacity-40 ${
+    `min-h-[36px] rounded-lg px-2.5 py-2 text-center text-xs font-medium transition disabled:opacity-40 sm:min-h-0 sm:rounded-md sm:px-2 sm:py-1 sm:text-[11px] ${
       active
-        ? 'bg-indigo-600 text-white'
-        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600'
+        ? 'bg-indigo-600 text-white shadow-sm'
+        : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-200 hover:bg-slate-100 dark:bg-[#181c42] dark:text-slate-200 dark:ring-indigo-900/60 dark:hover:bg-[#22285a]'
     }`;
 
   const activeClip = matchingClips.find(c => c.uid === activeClipUid) ?? matchingClips[0] ?? null;
@@ -291,7 +307,7 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
   return (
     <Card title="Sleep Timeline" className="col-span-full">
       {/* Check-in markers sit above the bar */}
-      <div className="relative h-3">
+      <div className="relative h-3.5">
         {checkIns.map((c, i) => (
           <button
             key={i}
@@ -299,14 +315,14 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
             aria-label={c.label}
             title={c.label}
             onClick={() => selectItem(`c${i}`)}
-            className="absolute top-0 flex h-3 w-4 -translate-x-1/2 items-end justify-center"
+            className="absolute top-0 flex h-3.5 w-5 -translate-x-1/2 touch-manipulation items-end justify-center"
             style={{ left: `${c.left}%` }}
           >
             <span className="block h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-amber-400/90 dark:border-t-amber-300/80" />
           </button>
         ))}
       </div>
-      <div className="relative h-10 overflow-hidden rounded-lg bg-slate-100 dark:bg-[#0e102b]">
+      <div className="relative h-12 overflow-hidden rounded-lg bg-slate-100 dark:bg-[#0e102b] sm:h-10">
         {bars.map(bar => (
           <button
             key={bar.id}
@@ -314,16 +330,16 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
             aria-label={bar.label}
             title={bar.label}
             onClick={() => selectItem(bar.id)}
-            className={`absolute top-0 h-full ${
+            className={`absolute top-0 h-full touch-manipulation ${
               bar.kind === 'sleep' ? 'bg-indigo-400/90 dark:bg-indigo-400/75' : WAKE_STYLE[bar.wake!.response].bar
-            } ${selected === bar.id ? 'ring-2 ring-inset ring-white/70' : ''}`}
-            style={{ left: `${bar.left}%`, width: `${Math.max(bar.width, 0.6)}%` }}
+            } ${selected === bar.id ? 'z-10 ring-2 ring-inset ring-white/85' : ''}`}
+            style={{ left: `${bar.left}%`, width: `${Math.max(bar.width, bar.kind === 'awake' ? 1.4 : 0.8)}%` }}
           />
         ))}
       </div>
       {/* Longest stretch bracket directly beneath the timeline bar */}
       {longestStretch && (
-        <div className="relative mt-1 h-7">
+        <div className="relative mt-1 h-8">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-0 h-2 rounded-b border-x-2 border-b-2 border-teal-400/75 transition-all duration-300 dark:border-teal-300/60"
@@ -334,15 +350,15 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
             aria-label={longestStretch.detailLabel}
             title={longestStretch.detailLabel}
             onClick={() => selectItem('longest-stretch')}
-            className={`absolute top-2.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium transition-all duration-300 ${
+            className={`absolute top-2.5 max-w-full touch-manipulation truncate whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-all duration-300 ${
               selected === 'longest-stretch'
                 ? 'bg-teal-500 text-white dark:bg-teal-400 dark:text-slate-950'
                 : 'bg-teal-50/90 text-teal-700 hover:bg-teal-100 dark:bg-teal-400/15 dark:text-teal-200 dark:hover:bg-teal-400/25'
-            } ${longestStretch.center < 18 ? '' : longestStretch.center > 82 ? '' : '-translate-x-1/2'}`}
+            } ${longestStretch.center < 28 ? '' : longestStretch.center > 72 ? '' : '-translate-x-1/2'}`}
             style={
-              longestStretch.center < 18
+              longestStretch.center < 28
                 ? { left: '0%' }
-                : longestStretch.center > 82
+                : longestStretch.center > 72
                   ? { right: '0%' }
                   : { left: `${longestStretch.center}%` }
             }
@@ -355,94 +371,164 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
         {hours.map((m, i) => (
           <span
             key={i}
-            className={`absolute -translate-x-1/2 text-[10px] text-slate-400 ${i % 2 === 1 ? 'hidden sm:inline' : ''}`}
+            className={`absolute -translate-x-1/2 whitespace-nowrap text-[10px] text-slate-400 ${i % mobileHourStep !== 0 ? 'hidden sm:inline' : ''}`}
             style={{ left: `${m.left}%` }}
           >
             {m.label}
           </span>
         ))}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <div className="flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-indigo-400/90 dark:bg-indigo-400/75" />
+
+      {/* Legend — whole phrases wrap cleanly on narrow phones */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-400/90 dark:bg-indigo-400/75" />
           <span className="text-xs text-slate-500 dark:text-slate-400">Asleep</span>
         </div>
         {(['self_settled', 'parent_visit', 'taken_out', 'asleep', 'unknown'] as const).filter(r => used.has(r)).map(r => (
-          <div key={r} className="flex items-center gap-1.5">
-            <span className={`inline-block h-2.5 w-2.5 rounded-full ${WAKE_STYLE[r].dot}`} />
+          <div key={r} className="flex items-center gap-1.5 whitespace-nowrap">
+            <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${WAKE_STYLE[r].dot}`} />
             <span className="text-xs text-slate-500 dark:text-slate-400">{WAKE_STYLE[r].label}</span>
           </div>
         ))}
         {checkIns.length > 0 && (
-          <div className="flex items-center gap-1.5">
-            <span className="block h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-amber-400/90 dark:border-t-amber-300/80" />
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            <span className="block h-0 w-0 shrink-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-amber-400/90 dark:border-t-amber-300/80" />
             <span className="text-xs text-slate-500 dark:text-slate-400">Check-in while asleep</span>
           </div>
         )}
       </div>
-      <div className="mt-2 space-y-2.5 rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-[#0e102b]/80">
-        <p className="text-xs text-slate-600 dark:text-slate-300">
-          {selectedBar
-            ? selectedBar.label
-            : selectedCheckIn
-              ? selectedCheckIn.label
-              : selectedStretch
-                ? selectedStretch.detailLabel
-                : <span className="text-slate-400">Tap a segment for times and video clips{canEdit && wakes.length > 0 ? ', or an awake block to correct it' : ''}</span>}
-        </p>
-        {canEdit && selectedBar?.wake && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11px] text-slate-500 dark:text-slate-400">Correct block:</span>
-            <button disabled={saving} className={chip(selectedBar.wake.response === 'asleep')} onClick={() => relabel(selectedBar.wake!, 'asleep')}>
-              Baby asleep
-            </button>
-            <button disabled={saving} className={chip(selectedBar.wake.response === 'self_settled')} onClick={() => relabel(selectedBar.wake!, 'self_settled')}>
-              Self-settled
-            </button>
-            <button disabled={saving} className={chip(selectedBar.wake.response === 'parent_visit')} onClick={() => relabel(selectedBar.wake!, 'parent_visit')}>
-              Parent went in
-            </button>
-            <button disabled={saving} className={chip(selectedBar.wake.response === 'taken_out')} onClick={() => relabel(selectedBar.wake!, 'taken_out')}>
-              Took baby out
-            </button>
-            {selectedBar.wake.source === 'parent' && (
-              <button disabled={saving} className="text-[11px] text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => relabel(selectedBar.wake!, null)}>
-                Use camera&apos;s guess
+
+      {/* Quick-tap wake pills so narrow wake bars are effortless to select on mobile */}
+      {wakeBars.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-indigo-200/50">
+            Wakes:
+          </span>
+          {wakeBars.map(bar => {
+            const active = selected === bar.id;
+            return (
+              <button
+                key={bar.id}
+                type="button"
+                onClick={() => selectItem(bar.id)}
+                className={`inline-flex touch-manipulation items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-600 text-white dark:border-indigo-400 dark:bg-indigo-500'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-indigo-900/60 dark:bg-[#0e102b]/80 dark:text-indigo-100/85 dark:hover:border-indigo-500/60'
+                }`}
+              >
+                <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${active ? 'bg-white' : WAKE_STYLE[bar.wake!.response].dot}`} />
+                <span>{formatTime(bar.start)}</span>
+                <span className={active ? 'text-indigo-100' : 'text-slate-400 dark:text-indigo-300/60'}>
+                  {formatDuration(bar.wake!.duration_minutes)}
+                </span>
               </button>
-            )}
-            {saving && <Loader2 size={12} className="animate-spin text-slate-400" />}
+            );
+          })}
+        </div>
+      )}
+
+      {/* Selected segment detail, wake correction, and video clip viewer */}
+      <div className="mt-3 min-w-0 space-y-3 rounded-xl bg-slate-50 p-3 dark:bg-[#0e102b]/80">
+        <div className="flex items-start justify-between gap-2">
+          <p className="min-w-0 flex-1 break-words text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            {selectedBar
+              ? selectedBar.label
+              : selectedCheckIn
+                ? selectedCheckIn.label
+                : selectedStretch
+                  ? selectedStretch.detailLabel
+                  : <span className="text-slate-400">Tap any bar or wake pill for times &amp; video clips{canEdit && wakes.length > 0 ? ', or to correct a wake' : ''}</span>}
+          </p>
+          {bars.length > 1 && (
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => stepBar(-1)}
+                aria-label="Previous timeline block"
+                title="Previous block"
+                className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 dark:border-indigo-900/60 dark:bg-[#181c42] dark:text-indigo-200/75 dark:hover:bg-[#22285a]"
+              >
+                <ChevronLeft size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepBar(1)}
+                aria-label="Next timeline block"
+                title="Next block"
+                className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 dark:border-indigo-900/60 dark:bg-[#181c42] dark:text-indigo-200/75 dark:hover:bg-[#22285a]"
+              >
+                <ChevronRight size={13} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {canEdit && selectedBar?.wake && (
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-indigo-200/65">
+                Correct block
+                {saving && <Loader2 size={12} className="animate-spin text-slate-400" />}
+              </span>
+              {selectedBar.wake.source === 'parent' && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  className="text-[11px] text-indigo-600 hover:underline dark:text-indigo-400"
+                  onClick={() => relabel(selectedBar.wake!, null)}
+                >
+                  Use camera&apos;s guess
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
+              <button type="button" disabled={saving} className={chip(selectedBar.wake.response === 'asleep')} onClick={() => relabel(selectedBar.wake!, 'asleep')}>
+                Baby asleep
+              </button>
+              <button type="button" disabled={saving} className={chip(selectedBar.wake.response === 'self_settled')} onClick={() => relabel(selectedBar.wake!, 'self_settled')}>
+                Self-settled
+              </button>
+              <button type="button" disabled={saving} className={chip(selectedBar.wake.response === 'parent_visit')} onClick={() => relabel(selectedBar.wake!, 'parent_visit')}>
+                Parent went in
+              </button>
+              <button type="button" disabled={saving} className={chip(selectedBar.wake.response === 'taken_out')} onClick={() => relabel(selectedBar.wake!, 'taken_out')}>
+                Took baby out
+              </button>
+            </div>
           </div>
         )}
         {saveError && <p className="text-[11px] text-rose-600">{saveError}</p>}
 
         {/* Matching video clip viewer for the tapped timeline section */}
         {hasSelection && baby && (
-          <div className="border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
+          <div className="min-w-0 border-t border-slate-200/80 pt-2.5 dark:border-indigo-900/50">
             {!eventsLoaded ? (
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                 <Loader2 size={12} className="animate-spin" />
                 Loading clips…
               </div>
             ) : activeClip ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Video size={12} className="text-slate-400" />
-                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${EVENT_BADGE[activeClip.key] || 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'}`}>
+              <div className="min-w-0 space-y-2.5">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <Video size={12} className="shrink-0 text-slate-400" />
+                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${EVENT_BADGE[activeClip.key] || 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'}`}>
                       {activeClip.key.replace(/_/g, ' ')}
                     </span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">{formatTime(activeClip.time)}</span>
+                    <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">{formatTime(activeClip.time)}</span>
                     {activeClipOffset && (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                      <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
                         Nearby · {activeClipOffset}
                       </span>
                     )}
                     {activeClip.title && (
-                      <span className="truncate text-[11px] text-slate-600 dark:text-slate-300">{activeClip.title}</span>
+                      <span className="min-w-0 break-words text-[11px] text-slate-600 dark:text-slate-300">{activeClip.title}</span>
                     )}
                   </div>
                   {matchingClips.length > 1 && (
-                    <span className="text-[10px] text-slate-400">
+                    <span className="shrink-0 text-[10px] text-slate-400">
                       {matchingClips.length} {isNearbyFallback ? 'nearby clips' : 'clips in this section'}
                     </span>
                   )}
@@ -488,7 +574,7 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
                 )}
 
                 {matchingClips.length > 1 && (
-                  <div data-no-tab-swipe className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto pt-0.5">
                     {matchingClips.map(clip => {
                       const isCurrent = clip.uid === activeClip.uid;
                       const thumb = getClipThumb(clip);
@@ -500,17 +586,17 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
                             setActiveClipUid(clip.uid);
                             setPlayingClipUid(null);
                           }}
-                          className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] transition ${
+                          className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] transition sm:rounded-md sm:py-1 sm:text-[10px] ${
                             isCurrent
                               ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/50 dark:text-indigo-300'
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-indigo-900/60 dark:bg-[#181c42] dark:text-slate-300 dark:hover:bg-[#22285a]'
                           }`}
                         >
                           {thumb && (
-                            <img src={thumb} alt="" className="h-5 w-7 rounded object-cover" />
+                            <img src={thumb} alt="" className="h-5 w-7 shrink-0 rounded object-cover" />
                           )}
-                          <span className="font-medium">{clip.key.replace(/_/g, ' ')}</span>
-                          <span className="text-slate-400">{formatTime(clip.time)}</span>
+                          <span className="truncate font-medium">{clip.key.replace(/_/g, ' ')}</span>
+                          <span className="shrink-0 text-slate-400">{formatTime(clip.time)}</span>
                         </button>
                       );
                     })}
@@ -518,11 +604,13 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved }: Props) {
                 )}
               </div>
             ) : (
-              <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <Video size={12} className="shrink-0" />
-                {isOlderThanClips && oldestClipTime !== null
-                  ? `Older than Nanit's available clip history (oldest clip available: ${formatShortDate(oldestClipTime)})`
-                  : 'No Nanit clip recorded near this section (clips only save on motion, sound, or visits)'}
+              <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-400">
+                <Video size={12} className="mt-0.5 shrink-0" />
+                <span>
+                  {isOlderThanClips && oldestClipTime !== null
+                    ? `Older than Nanit's available clip history (oldest clip available: ${formatShortDate(oldestClipTime)})`
+                    : 'No Nanit clip recorded near this section (clips only save on motion, sound, or visits)'}
+                </span>
               </p>
             )}
           </div>

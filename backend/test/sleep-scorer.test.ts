@@ -213,3 +213,68 @@ test('custom normalWakeMinutes overrides age default long-wake penalty for newbo
   assert.equal(withCustom60.expectations.long_wake_penalty, s.expected_custom_60!.long_wake_penalty);
   assert.equal(withCustom60.continuity_score, s.expected_custom_60!.continuity_score);
 });
+
+test('Option A continuity deducts progressively (-5, -10, -15, -20) for any parent-assisted wake under 30/40/20/10 weights', () => {
+  const s = fixture.scenarios.progressive_parent_assisted_wakes;
+  const [night] = buildNightSummaries(s.calendar);
+
+  // 0 parent-assisted wakes (all 4 self-settled): full 30/40/20/10 = 100
+  const zeroVisits = scoreNight(night, baseScoreOpts(s.activity));
+  assert.equal(zeroVisits.duration_score, 30);
+  assert.equal(zeroVisits.continuity_score, 40);
+  assert.equal(zeroVisits.onset_score, 20);
+  assert.equal(zeroVisits.timing_score, 10);
+  assert.equal(zeroVisits.total_score, 100);
+  assert.equal(zeroVisits.expectations.excess_wake_penalty, 0);
+
+  // 1 parent-assisted wake (VISIT) -> -5 -> 35/40
+  const oneVisit = scoreNight(night, baseScoreOpts({
+    covered: true,
+    events: [...s.activity.events, { key: 'VISIT', time: 1757986900 }],
+  }));
+  assert.equal(oneVisit.expectations.parent_visit_wakes, 1);
+  assert.equal(oneVisit.expectations.excess_wake_penalty, 5);
+  assert.equal(oneVisit.continuity_score, 35);
+
+  // 2 parent-assisted wakes (1 VISIT + 1 REMOVED) -> -5 -10 = -15 -> 25/40
+  const twoVisits = scoreNight(night, baseScoreOpts({
+    covered: true,
+    events: [
+      ...s.activity.events,
+      { key: 'VISIT', time: 1757986900 },
+      { key: 'REMOVED', time: 1757994700 },
+    ],
+  }));
+  assert.equal(twoVisits.expectations.parent_visit_wakes, 2);
+  assert.equal(twoVisits.expectations.excess_wake_penalty, 15);
+  assert.equal(twoVisits.continuity_score, 25);
+
+  // 3 parent-assisted wakes -> -5 -10 -15 = -30 -> 10/40
+  const threeVisits = scoreNight(night, baseScoreOpts({
+    covered: true,
+    events: [
+      ...s.activity.events,
+      { key: 'VISIT', time: 1757986900 },
+      { key: 'REMOVED', time: 1757994700 },
+      { key: 'VISIT', time: 1758002500 },
+    ],
+  }));
+  assert.equal(threeVisits.expectations.parent_visit_wakes, 3);
+  assert.equal(threeVisits.expectations.excess_wake_penalty, 30);
+  assert.equal(threeVisits.continuity_score, 10);
+
+  // 4 parent-assisted wakes -> -5 -10 -15 -20 = -50 -> floored at 0/40
+  const fourVisits = scoreNight(night, baseScoreOpts({
+    covered: true,
+    events: [
+      ...s.activity.events,
+      { key: 'VISIT', time: 1757986900 },
+      { key: 'REMOVED', time: 1757994700 },
+      { key: 'VISIT', time: 1758002500 },
+      { key: 'REMOVED', time: 1758010300 },
+    ],
+  }));
+  assert.equal(fourVisits.expectations.parent_visit_wakes, 4);
+  assert.equal(fourVisits.expectations.excess_wake_penalty, 40);
+  assert.equal(fourVisits.continuity_score, 0);
+});

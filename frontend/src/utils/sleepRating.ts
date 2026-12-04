@@ -67,34 +67,34 @@ export function rateTotalScore(score: number): SleepTier {
 }
 
 export function rateDuration(durationScore: number): SleepTier {
-  if (durationScore >= 35) return 'excellent';
-  if (durationScore >= 30) return 'good';
-  if (durationScore >= 25) return 'solid';
-  if (durationScore >= 20) return 'fair';
+  if (durationScore >= 30) return 'excellent';
+  if (durationScore >= 26) return 'good';
+  if (durationScore >= 22) return 'solid';
+  if (durationScore >= 18) return 'fair';
   return 'poor';
 }
 
 export function rateContinuity(continuityScore: number): SleepTier {
-  if (continuityScore >= 33) return 'excellent';
-  if (continuityScore >= 28) return 'good';
-  if (continuityScore >= 22) return 'solid';
-  if (continuityScore >= 15) return 'fair';
+  if (continuityScore >= 35) return 'excellent';
+  if (continuityScore >= 25) return 'good';
+  if (continuityScore >= 15) return 'solid';
+  if (continuityScore >= 8) return 'fair';
   return 'poor';
 }
 
 export function rateStretch(onsetScore: number): SleepTier {
-  if (onsetScore >= 15) return 'excellent';
-  if (onsetScore >= 12) return 'good';
-  if (onsetScore >= 9) return 'solid';
-  if (onsetScore >= 6) return 'fair';
+  if (onsetScore >= 20) return 'excellent';
+  if (onsetScore >= 16) return 'good';
+  if (onsetScore >= 12) return 'solid';
+  if (onsetScore >= 8) return 'fair';
   return 'poor';
 }
 
 export function rateTiming(timingScore: number): SleepTier {
-  if (timingScore >= 15) return 'excellent';
-  if (timingScore >= 12) return 'good';
-  if (timingScore >= 9) return 'solid';
-  if (timingScore >= 6) return 'fair';
+  if (timingScore >= 10) return 'excellent';
+  if (timingScore >= 8) return 'good';
+  if (timingScore >= 6) return 'solid';
+  if (timingScore >= 4) return 'fair';
   return 'poor';
 }
 

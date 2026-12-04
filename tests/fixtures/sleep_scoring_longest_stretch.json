@@ -91,7 +91,7 @@
       "expected": {
         "total_sleep_minutes": 610,
         "longest_stretch_minutes": 442,
-        "onset_score": 15,
+        "onset_score": 20,
         "wake_count": 2,
         "self_settled_wakes": 1,
         "parent_visit_wakes": 1
@@ -462,17 +462,77 @@
       "expected_default": {
         "normal_wake_minutes": 25,
         "long_wake_penalty": 9,
-        "continuity_score": 26
+        "continuity_score": 16
       },
       "expected_custom_45": {
         "normal_wake_minutes": 45,
         "long_wake_penalty": 3,
-        "continuity_score": 32
+        "continuity_score": 22
       },
       "expected_custom_60": {
         "normal_wake_minutes": 60,
         "long_wake_penalty": 0,
-        "continuity_score": 35
+        "continuity_score": 25
+      }
+    },
+    "progressive_parent_assisted_wakes": {
+      "description": "Option A progressive Continuity penalty (-5, -10, -15, -20 floored at 0 out of 40) across 0 to 4 parent-assisted wakes (in-crib VISIT and out-of-crib REMOVED), with 30/40/20/10 category weights",
+      "calendar": [
+        {
+          "uid": "seg-prog-1",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757979000,
+          "end_ts": 1757986800,
+          "duration": 7800,
+          "type": "auto_sleep",
+          "time": 1757979000
+        },
+        {
+          "uid": "seg-prog-2",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757987400,
+          "end_ts": 1757994600,
+          "duration": 7200,
+          "type": "auto_sleep",
+          "time": 1757987400
+        },
+        {
+          "uid": "seg-prog-3",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757995200,
+          "end_ts": 1758002400,
+          "duration": 7200,
+          "type": "auto_sleep",
+          "time": 1757995200
+        },
+        {
+          "uid": "seg-prog-4",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1758003000,
+          "end_ts": 1758010200,
+          "duration": 7200,
+          "type": "auto_sleep",
+          "time": 1758003000
+        },
+        {
+          "uid": "seg-prog-5",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1758010800,
+          "end_ts": 1758019200,
+          "duration": 8400,
+          "type": "auto_sleep",
+          "time": 1758010800
+        }
+      ],
+      "activity": {
+        "covered": true,
+        "events": [
+          { "key": "FELL_ASLEEP", "time": 1757979000 },
+          { "key": "WOKE_UP", "time": 1757986800 },
+          { "key": "WOKE_UP", "time": 1757994600 },
+          { "key": "WOKE_UP", "time": 1758002400 },
+          { "key": "WOKE_UP", "time": 1758010200 }
+        ]
       }
     }
   }

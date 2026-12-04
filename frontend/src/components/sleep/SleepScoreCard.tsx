@@ -106,37 +106,37 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
   const why = x ? [
     {
       label: 'Duration',
-      value: score.duration_score, max: 35,
+      value: score.duration_score, max: 30,
       tier: durationTier,
       note: `${formatDuration(d.total_sleep_minutes)} of an ideal ${x.ideal_sleep_hours}h for ${x.adjusted_age_months} mo adjusted (${Math.round((d.total_sleep_minutes / (x.ideal_sleep_hours * 60)) * 100)}%)`,
     },
     {
       label: 'Continuity',
-      value: score.continuity_score, max: 35,
+      value: score.continuity_score, max: 40,
       tier: continuityTier,
       note: `${d.wake_count} wake${d.wake_count === 1 ? '' : 's'}` +
-        (hasVisitData ? ` (${settled} self-settled, ${visited} with a parent visit${x.unknown_wakes ? `, ${x.unknown_wakes} unknown` : ''})` : '') +
-        `, ${x.expected_wakes} needing a parent expected at this age (−${x.excess_wake_penalty})` +
+        (hasVisitData ? ` (${settled} self-settled, ${visited} parent-assisted${x.unknown_wakes ? `, ${x.unknown_wakes} unknown` : ''})` : '') +
+        (x.excess_wake_penalty > 0 ? `; parent-assisted wake penalty −${x.excess_wake_penalty}` : '; no parent-assisted wake penalty') +
         (x.long_wake_penalty > 0
           ? `; wakes longer than ${x.normal_wake_minutes} min${x.normal_wake_minutes_custom ? ' (your setting)' : ''} cost −${x.long_wake_penalty}`
           : `; none ran past ${x.normal_wake_minutes} min${x.normal_wake_minutes_custom ? ' (your setting)' : ''}`),
     },
     {
       label: 'Stretch',
-      value: score.onset_score, max: 15,
+      value: score.onset_score, max: 20,
       tier: stretchTier,
       note: `Longest ${formatDuration(d.longest_stretch_minutes)} unattended vs ${x.expected_stretch_hours}h expected (includes self-settled wakes)`,
     },
     {
       label: 'Timing',
-      value: score.timing_score, max: 15,
+      value: score.timing_score, max: 10,
       tier: timingTier,
       note: `Asleep at ${formatTime(d.bedtime)}; ideal window ${fmtHour(x.ideal_bedtime_range[0])}–${fmtHour(x.ideal_bedtime_range[1])}`,
     },
   ] : [];
 
   return (
-    <div className="col-span-full space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-indigo-900/50 dark:bg-[#131636] sm:p-5 lg:col-span-2">
+    <div className="col-span-full min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-indigo-900/50 dark:bg-[#131636] sm:p-5 lg:col-span-2">
       {/* Night headline */}
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white sm:text-xl">
@@ -170,7 +170,7 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
           />
         </svg>
 
-        <div className="relative flex items-center justify-between gap-4">
+        <div className="relative flex items-center justify-between gap-3 sm:gap-4">
           <div className="min-w-0 space-y-1.5">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-100/80">
               <Gauge size={13} />
@@ -180,7 +180,9 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
               {overallMeta.subtitle}
             </p>
           </div>
-          <ScoreRing score={score.total_score} size={108} strokeWidth={7} label={overallMeta.label} onDarkBanner />
+          <div className="shrink-0">
+            <ScoreRing score={score.total_score} size={104} strokeWidth={7} label={overallMeta.label} onDarkBanner />
+          </div>
         </div>
       </div>
 
@@ -232,10 +234,10 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
       {/* Sub-score breakdown */}
       <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-3.5 dark:border-indigo-900/50 sm:grid-cols-4">
         {[
-          { label: 'Duration', value: score.duration_score, max: 35, tier: durationTier },
-          { label: 'Continuity', value: score.continuity_score, max: 35, tier: continuityTier },
-          { label: 'Stretch', value: score.onset_score, max: 15, tier: stretchTier },
-          { label: 'Timing', value: score.timing_score, max: 15, tier: timingTier },
+          { label: 'Duration', value: score.duration_score, max: 30, tier: durationTier },
+          { label: 'Continuity', value: score.continuity_score, max: 40, tier: continuityTier },
+          { label: 'Stretch', value: score.onset_score, max: 20, tier: stretchTier },
+          { label: 'Timing', value: score.timing_score, max: 10, tier: timingTier },
         ].map(({ label, value, max, tier }) => (
           <div key={label} className="text-center">
             <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-indigo-200/70">
@@ -268,7 +270,7 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
                 </li>
               ))}
               <li className="pt-1 text-[10px] text-slate-400 dark:text-indigo-200/60">
-                Expectations come from an age table (adjusted for prematurity) and your settings. Expected wakes at this age are free; only extra or unusually long ones cost points. Wakes the baby settled from without a parent visit (camera detects approaches to the crib) never count as extra, and running long costs half. Need more time for night feeds or holding baby upright? Adjust <strong>Normal wake length</strong> in{' '}
+                Continuity (40 pts) deducts progressively for each parent-assisted wake (−5 for 1st, −10 for 2nd, −15 for 3rd, −20 for 4th) so progress toward fewer night visits shows clearly. Self-settled wakes carry 0 visit penalty (and running long costs half). Need more time for night feeds or holding baby upright? Adjust <strong>Normal wake length</strong> in{' '}
                 {onOpenSettings ? (
                   <button
                     type="button"

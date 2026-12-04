@@ -61,14 +61,14 @@ export function SectionCarouselTabs({ tabs, activeId, onChange }: Props) {
   if (!activeTab) return null;
 
   return (
-    <div className="col-span-full space-y-4">
+    <div className="col-span-full min-w-0 space-y-4">
       {/* Carousel Tab Bar */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={() => step(-1)}
           aria-label="Previous section"
-          className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-700 dark:border-indigo-900/50 dark:bg-[#131636] dark:text-indigo-200/70 dark:hover:bg-[#1b204d] dark:hover:text-white"
+          className="hidden shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-700 dark:border-indigo-900/50 dark:bg-[#131636] dark:text-indigo-200/70 dark:hover:bg-[#1b204d] dark:hover:text-white sm:inline-flex"
         >
           <ChevronLeft size={16} />
         </button>
@@ -77,7 +77,7 @@ export function SectionCarouselTabs({ tabs, activeId, onChange }: Props) {
           role="tablist"
           aria-label="Dashboard sections"
           onKeyDown={handleKeyDown}
-          className="grid flex-1 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1 dark:border-indigo-900/50 dark:bg-[#0e102b]"
+          className="grid min-w-0 flex-1 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1 dark:border-indigo-900/50 dark:bg-[#0e102b]"
           style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
         >
           {tabs.map(tab => {
@@ -91,14 +91,14 @@ export function SectionCarouselTabs({ tabs, activeId, onChange }: Props) {
                 aria-selected={isActive}
                 aria-controls={`panel-${tab.id}`}
                 onClick={() => onChange(tab.id)}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-medium transition ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-2 text-[11px] font-medium transition sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs ${
                   isActive
                     ? 'bg-white text-indigo-700 shadow-sm dark:bg-[#1e2352] dark:text-white'
                     : 'text-slate-500 hover:text-slate-700 dark:text-indigo-200/60 dark:hover:text-indigo-100'
                 }`}
               >
                 <span className="shrink-0">{tab.icon}</span>
-                <span className="truncate">{tab.label}</span>
+                <span className="max-w-full truncate">{tab.label}</span>
               </button>
             );
           })}
@@ -108,7 +108,7 @@ export function SectionCarouselTabs({ tabs, activeId, onChange }: Props) {
           type="button"
           onClick={() => step(1)}
           aria-label="Next section"
-          className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-700 dark:border-indigo-900/50 dark:bg-[#131636] dark:text-indigo-200/70 dark:hover:bg-[#1b204d] dark:hover:text-white"
+          className="hidden shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-700 dark:border-indigo-900/50 dark:bg-[#131636] dark:text-indigo-200/70 dark:hover:bg-[#1b204d] dark:hover:text-white sm:inline-flex"
         >
           <ChevronRight size={16} />
         </button>
@@ -121,7 +121,7 @@ export function SectionCarouselTabs({ tabs, activeId, onChange }: Props) {
         aria-labelledby={`tab-${activeTab.id}`}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="space-y-4"
+        className="min-w-0 space-y-4"
       >
         {activeTab.content}
       </div>

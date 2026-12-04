@@ -65,7 +65,7 @@ function nightBlock(label: string, night: CompareInput, tzOffset: number): strin
   const factorsLine = night.sleepFactors?.length ? `\n- Sleep factors: ${night.sleepFactors.join(', ')}` : '';
   const notesLine = night.notes?.trim() ? `\n- Parent note: ${night.notes.trim()}` : '';
   return `${label} (${night.date}):
-- Score: ${cn.total_score}/100 (duration ${cn.duration_score}/35, continuity ${cn.continuity_score}/35, stretch ${cn.onset_score}/15, timing ${cn.timing_score}/15)
+- Score: ${cn.total_score}/100 (duration ${cn.duration_score}/30, continuity ${cn.continuity_score}/40, stretch ${cn.onset_score}/20, timing ${cn.timing_score}/10)
 - Total sleep: ${formatDuration(cd.total_sleep_minutes)} (target ${formatDuration(cd.target_sleep_minutes)})
 - Bedtime: ${fmt(cd.bedtime)}, wake: ${fmt(cd.wake_time)}
 - Longest stretch: ${formatDuration(cd.longest_stretch_minutes)}
