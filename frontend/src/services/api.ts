@@ -6,6 +6,7 @@ import type {
   NanitMessage,
   ScoredNight,
   SleepAnnotation,
+  SleepOverrideInterval,
   WakeResponse,
   DaysResponse,
 } from '../types';
@@ -288,6 +289,25 @@ export async function setWakeOverride(
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.message || 'Could not save');
+  return data.annotation ?? null;
+}
+
+/** Save parent-marked asleep/awake split intervals (and optional wake label) in one atomic update. */
+export async function setTimelineSplits(
+  babyUid: string,
+  nightId: string,
+  payload: {
+    sleep_overrides?: SleepOverrideInterval[] | null;
+    awake_overrides?: SleepOverrideInterval[] | null;
+    wake_override?: { start: number; response: Exclude<WakeResponse, 'unknown'> | null };
+  },
+): Promise<SleepAnnotation | null> {
+  const res = await authFetch(`${BASE}/babies/${babyUid}/sleep/${encodeURIComponent(nightId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Could not save split');
   return data.annotation ?? null;
 }
 

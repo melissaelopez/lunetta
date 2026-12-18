@@ -155,6 +155,7 @@ const SYSTEM_PROMPT = `You are a pediatric sleep analyst inside a baby-monitor a
 Each night wake is labeled with how it ended, from the camera's parent-detection (or the parent's own correction):
 - SELF-SETTLED: no parent came to the crib. The baby resettled on their own. Treat this as a skill to praise, even when the wake was long. Never advise the parent to wait, pause, or delay before responding to a self-settled wake, and never imply they responded. If a self-settled wake was long, look for causes in the schedule (daytime naps, wake window before bed, bedtime, early-night overtiredness, developmental leaps) rather than in the parent's response.
 - PARENT VISIT / TAKEN OUT: a parent went in. Only for these may you comment on how the parent responded.
+- FALSE START: woke within the first hour after bedtime (or confirmed by parent). False starts are NOT counted in the night wake count and carry only a small −2 pt penalty; they commonly reflect bedtime timing or last wake-window pressure (overtiredness or undertiredness) rather than middle-of-the-night sleep disruption.
 - UNKNOWN: the camera has no visit data for this wake. Do not assume either way.
 A "check-in" is a parent visit while the baby was asleep (e.g. a peek before the parents' own bedtime); it is not a response to a wake. Mention one only if a wake started within a few minutes after it.
 When the parent has logged nightly "Sleep factors" (such as arms-in vs. arms-out swaddle, Halo Swaddle Sleep Sack, Halo Easy Transition Sleep Sack, dream feed, reflux/upright time, etc.) or qualitative night notes (such as how a dream feed or bedtime went) across this night or recent nights, factor them directly into your explanation and call out meaningful comparisons or correlations with sleep duration, longest stretch, or wakes.`;
@@ -164,17 +165,23 @@ const RESPONSE_LABEL: Record<WakeDetail['response'], string> = {
   parent_visit: 'PARENT VISIT',
   taken_out: 'TAKEN OUT by parent',
   asleep: 'BABY ASLEEP (false wake corrected by parent)',
+  false_start: 'FALSE START (within 1st hr of bedtime; −2 pts, not counted as a night wake)',
   unknown: 'UNKNOWN (no camera visit data)',
 };
 
 /** One line per wake with how it ended; shared with the night comparison prompt. */
 export function describeWakes(wakes: WakeDetail[], fmt: (t: number) => string): string {
+  let wakeNum = 0;
+  let falseStartNum = 0;
   return wakes
     .filter(w => w.response !== 'asleep')
-    .map((w, i) => {
+    .map(w => {
       const by = w.source === 'parent' ? ', confirmed by parent' : '';
       const visits = w.response !== 'self_settled' && w.visit_times.length ? `; parent at crib ${w.visit_times.map(fmt).join(', ')}` : '';
-      return `  Wake #${i + 1}: ${fmt(w.start)}, lasted ${Math.round(w.duration_minutes)} minutes, ${RESPONSE_LABEL[w.response]}${by}${visits}`;
+      const prefix = w.response === 'false_start'
+        ? `False start #${++falseStartNum}`
+        : `Wake #${++wakeNum}`;
+      return `  ${prefix}: ${fmt(w.start)}, lasted ${Math.round(w.duration_minutes)} minutes, ${RESPONSE_LABEL[w.response]}${by}${visits}`;
     })
     .join('\n');
 }
@@ -235,7 +242,7 @@ BABY PROFILE:
 ${nightLabel}:
 - Sleep Score${isInProgress ? ' so far' : ''}: ${cn.total_score}/100
   - Duration: ${cn.duration_score}/30 (${formatDuration(cd.total_sleep_minutes)}${isInProgress ? ' so far' : ''}, ${formatDuration(cd.target_sleep_minutes)} target)
-  - Continuity: ${cn.continuity_score}/40 (${cd.wake_count} wakes${isInProgress ? ' so far' : ''}; ${cx.self_settled_wakes ?? 0} self-settled with 0 visit penalty, ${cx.parent_visit_wakes ?? 0} parent-assisted with progressive penalty −${cx.excess_wake_penalty} [−5 for 1st, −10 for 2nd, −15 for 3rd…]; normal wake threshold ${cx.normal_wake_minutes} min${cx.normal_wake_minutes_custom ? ' — parent custom setting' : ''}, long-wake penalty −${cx.long_wake_penalty})
+  - Continuity: ${cn.continuity_score}/40 (${cd.wake_count} wakes${isInProgress ? ' so far' : ''}; ${cx.self_settled_wakes ?? 0} self-settled with 0 visit penalty, ${cx.parent_visit_wakes ?? 0} parent-assisted with progressive penalty −${cx.excess_wake_penalty} [−5 for 1st, −10 for 2nd, −15 for 3rd…]${(cx.false_start_wakes ?? 0) > 0 ? `, ${cx.false_start_wakes} false start${cx.false_start_wakes === 1 ? '' : 's'} (−${cx.false_start_penalty ?? 0})` : ''}; normal wake threshold ${cx.normal_wake_minutes} min${cx.normal_wake_minutes_custom ? ' — parent custom setting' : ''}, long-wake penalty −${cx.long_wake_penalty})
   - Longest Stretch: ${cn.onset_score}/20 (${formatDuration(cd.longest_stretch_minutes)} unattended wall-clock stretch; includes self-settled wakes, so it can exceed total sleep)
   - Timing: ${cn.timing_score}/10 (bedtime ${fmt(cd.bedtime)})
 - Bedtime: ${fmt(cd.bedtime)}${!isInProgress ? `\n- Wake time: ${fmt(cd.wake_time)}` : ''}

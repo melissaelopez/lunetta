@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as nanit from '../services/nanit-client.js';
-import { applyAnnotation, getAdjustedAgeMonths, pickMainNight, scoreNight } from '../services/sleep-scorer.js';
+import { applyAnnotation, getAdjustedAgeMonths, normalizeSleepOverrides, pickMainNight, scoreNight } from '../services/sleep-scorer.js';
 import { getNightsForWindow, loadScoredNights, scoreWindow, toHistoryPoint } from '../services/night-history.js';
 import { getWindowActivity, type WakeResponse } from '../services/night-activity.js';
 import { localDateStr, localNow, nightId, nightWindowFromDateStr, parseHourParam, parseOptionalHourParam } from '../services/night-windows.js';
@@ -11,7 +11,7 @@ import { consumeAiBudget } from '../services/ai-budget.js';
 import { getBabyProfile, profilePromptBlock } from '../services/baby-context.js';
 import { getAllTimeSleepRecords, markSleepRecordDateStale } from '../services/sleep-records.js';
 import { applySleepFactorCarryover, resolveNightSleepFactors } from '../services/sleep-factors.js';
-import type { SleepAnnotation } from '../types/app.js';
+import type { SleepAnnotation, SleepOverrideInterval } from '../types/app.js';
 import type { ScheduleRecommendation } from '../services/schedule-optimizer.js';
 
 const router = Router();
@@ -378,13 +378,15 @@ router.get('/:babyUid/sleep/schedule-optimizer', requireToken, async (req, res) 
   }
 });
 
-const WAKE_RESPONSES: WakeResponse[] = ['self_settled', 'parent_visit', 'taken_out', 'asleep'];
+const WAKE_RESPONSES: WakeResponse[] = ['self_settled', 'parent_visit', 'taken_out', 'asleep', 'false_start'];
 
 /**
  * Save (or clear) a manual night adjustment. Body fields, all optional:
  *   custom_start_time / custom_end_time: unix seconds, or null to clear
  *   notes: string
  *   wake_override: { start, response } to relabel one wake (response null = back to Nanit's guess)
+ *   sleep_overrides: Array<{ start, end }> of manual asleep intervals to split/trim awake blocks (empty/null = clear)
+ *   awake_overrides: Array<{ start, end }> of manual awake intervals to carve wakes inside asleep blocks (empty/null = clear)
  * Fields left out keep their saved value. An annotation with nothing left in it is deleted.
  */
 router.put('/:babyUid/sleep/:nightId', requireToken, async (req, res) => {
@@ -421,6 +423,45 @@ router.put('/:babyUid/sleep/:nightId', requireToken, async (req, res) => {
     }
     const hasOverrides = Object.keys(overrides).length > 0;
 
+    const parseIntervalList = (
+      fieldName: 'sleep_overrides' | 'awake_overrides',
+      fallback: SleepOverrideInterval[] | undefined,
+    ): { ok: true; value: SleepOverrideInterval[] | undefined } | { ok: false; message: string } => {
+      if (!(fieldName in body)) return { ok: true, value: fallback };
+      const rawVal = body[fieldName];
+      if (rawVal === null) return { ok: true, value: undefined };
+      if (!Array.isArray(rawVal)) return { ok: false, message: `${fieldName} must be an array or null` };
+      const parsed: SleepOverrideInterval[] = [];
+      for (const item of rawVal) {
+        if (!item || typeof item !== 'object') {
+          return { ok: false, message: `Each entry in ${fieldName} must have numeric start and end timestamps` };
+        }
+        const s = Number((item as any).start);
+        const e = Number((item as any).end);
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) {
+          return { ok: false, message: `Each entry in ${fieldName} must have end after start` };
+        }
+        parsed.push({ start: Math.floor(s), end: Math.floor(e) });
+      }
+      const normalized = normalizeSleepOverrides(parsed).slice(0, 30);
+      return { ok: true, value: normalized.length > 0 ? normalized : undefined };
+    };
+
+    const parsedSleep = parseIntervalList('sleep_overrides', existing?.sleep_overrides);
+    if (!parsedSleep.ok) {
+      res.status(400).json({ error: 'bad_request', message: parsedSleep.message });
+      return;
+    }
+    const parsedAwake = parseIntervalList('awake_overrides', existing?.awake_overrides);
+    if (!parsedAwake.ok) {
+      res.status(400).json({ error: 'bad_request', message: parsedAwake.message });
+      return;
+    }
+    const sleepOverrides = parsedSleep.value;
+    const awakeOverrides = parsedAwake.value;
+    const hasSleepOverrides = Array.isArray(sleepOverrides) && sleepOverrides.length > 0;
+    const hasAwakeOverrides = Array.isArray(awakeOverrides) && awakeOverrides.length > 0;
+
     let sleepFactors: string[] | undefined = existing?.sleep_factors;
     let sleepFactorsInheritedFrom: string | undefined = existing?.sleep_factors_inherited_from;
     if ('sleep_factors' in body) {
@@ -441,7 +482,7 @@ router.put('/:babyUid/sleep/:nightId', requireToken, async (req, res) => {
 
     const dateMatch = id.match(/(\d{4}-\d{2}-\d{2})$/);
 
-    if (start === undefined && end === undefined && !notes && !hasOverrides && !hasSleepFactors) {
+    if (start === undefined && end === undefined && !notes && !hasOverrides && !hasSleepOverrides && !hasAwakeOverrides && !hasSleepFactors) {
       await store.deleteAnnotation(babyUid, id);
       if (dateMatch) await markSleepRecordDateStale(babyUid, dateMatch[1]);
       res.json({ success: true, annotation: null });
@@ -455,6 +496,8 @@ router.put('/:babyUid/sleep/:nightId', requireToken, async (req, res) => {
       ...(end !== undefined && { custom_end_time: end }),
       ...(notes && { notes }),
       ...(hasOverrides && { wake_overrides: overrides }),
+      ...(hasSleepOverrides && { sleep_overrides: sleepOverrides }),
+      ...(hasAwakeOverrides && { awake_overrides: awakeOverrides }),
       ...(hasSleepFactors && { sleep_factors: sleepFactors }),
       ...(sleepFactorsInheritedFrom && { sleep_factors_inherited_from: sleepFactorsInheritedFrom }),
       updated_at: Date.now(),

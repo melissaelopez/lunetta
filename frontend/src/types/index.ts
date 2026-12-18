@@ -21,6 +21,11 @@ export interface Baby {
   camera_uid?: string;
 }
 
+export interface SleepOverrideInterval {
+  start: number;
+  end: number;
+}
+
 export interface SleepAnnotation {
   session_id: string;
   baby_uid: string;
@@ -28,12 +33,14 @@ export interface SleepAnnotation {
   custom_end_time?: number;
   notes?: string;
   wake_overrides?: Record<string, WakeResponse>;
+  sleep_overrides?: SleepOverrideInterval[];
+  awake_overrides?: SleepOverrideInterval[];
   sleep_factors?: string[];
   sleep_factors_inherited_from?: string;
   updated_at: number;
 }
 
-export type WakeResponse = 'self_settled' | 'parent_visit' | 'taken_out' | 'asleep' | 'unknown';
+export type WakeResponse = 'self_settled' | 'parent_visit' | 'taken_out' | 'asleep' | 'false_start' | 'unknown';
 
 /** A night wake and whether a parent went in (from Nanit's camera, or the parent's correction). */
 export interface WakeDetail {
@@ -85,9 +92,11 @@ export interface SleepScoreBreakdown {
     ideal_bedtime_range: [number, number];
     excess_wake_penalty: number;
     long_wake_penalty: number;
+    false_start_penalty?: number;
     brief_wake_minutes?: number;
     self_settled_wakes?: number;
     parent_visit_wakes?: number;
+    false_start_wakes?: number;
     unknown_wakes?: number;
   };
 }

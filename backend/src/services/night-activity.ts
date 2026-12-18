@@ -30,7 +30,10 @@ export interface WindowActivity {
   events: StateEvent[];
 }
 
-export type WakeResponse = 'self_settled' | 'parent_visit' | 'taken_out' | 'asleep' | 'unknown';
+export type WakeResponse = 'self_settled' | 'parent_visit' | 'taken_out' | 'asleep' | 'false_start' | 'unknown';
+
+/** Wakes starting within this many seconds of night start auto-classify as false starts. */
+export const FALSE_START_WINDOW_SEC = 60 * 60;
 
 export interface WakeDetail {
   start: number;
@@ -54,14 +57,15 @@ export interface CheckIn {
 const RESPONSE_SLACK_SEC = 120;
 
 /**
- * Label each wake as self-settled / parent visit / taken out / unknown.
+ * Label each wake as self-settled / parent visit / taken out / false start / unknown.
  * `overrides` (keyed by the wake's start, unix seconds as a string) come from
- * the parent and win over the camera's inference.
+ * the parent and win over the camera's inference and the first-hour false-start rule.
  */
 export function classifyWakes(
   gaps: { start: number; end: number; duration_minutes: number }[],
   activity: WindowActivity | null | undefined,
   overrides?: Record<string, WakeResponse> | null,
+  nightStart?: number,
 ): WakeDetail[] {
   return gaps.map(g => {
     const visits = (activity?.events ?? [])
@@ -71,7 +75,9 @@ export function classifyWakes(
       return { ...g, response: override, source: 'parent' as const, visit_times: visits.map(v => v.time) };
     }
     let response: WakeResponse;
-    if (!activity?.covered) response = 'unknown';
+    if (typeof nightStart === 'number' && g.start > nightStart && g.start - nightStart <= FALSE_START_WINDOW_SEC) {
+      response = 'false_start';
+    } else if (!activity?.covered) response = 'unknown';
     else if (visits.some(v => REMOVED_KEYS.has(v.key))) response = 'taken_out';
     else if (visits.length > 0) response = 'parent_visit';
     else response = 'self_settled';
@@ -102,6 +108,7 @@ export function wakeCounts(wakes: WakeDetail[]) {
     parent_visit: wakes.filter(w => w.response === 'parent_visit').length,
     taken_out: wakes.filter(w => w.response === 'taken_out').length,
     asleep: wakes.filter(w => w.response === 'asleep').length,
+    false_start: wakes.filter(w => w.response === 'false_start').length,
     unknown: wakes.filter(w => w.response === 'unknown').length,
   };
 }

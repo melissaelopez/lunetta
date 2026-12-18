@@ -534,6 +534,117 @@
           { "key": "WOKE_UP", "time": 1758010200 }
         ]
       }
+    },
+    "split_bundled_awake_block": {
+      "description": "90m bundled Nanit awake block (4h..5h30m after bedtime) with a parent VISIT at 5h12m; parent marks asleep sub-ranges via sleep_overrides to split middle, trim start, or trim end with sub-minute sliver snapping",
+      "calendar": [
+        {
+          "uid": "seg-split-1",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757979000,
+          "end_ts": 1757993400,
+          "duration": 14400,
+          "type": "auto_sleep",
+          "time": 1757979000
+        },
+        {
+          "uid": "seg-split-2",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757998800,
+          "end_ts": 1758013200,
+          "duration": 14400,
+          "type": "auto_sleep",
+          "time": 1757998800
+        }
+      ],
+      "activity": {
+        "covered": true,
+        "events": [
+          { "key": "FELL_ASLEEP", "time": 1757979000 },
+          { "key": "WOKE_UP", "time": 1757993400 },
+          { "key": "VISIT", "time": 1757997720 },
+          { "key": "FELL_ASLEEP", "time": 1757998800 },
+          { "key": "WOKE_UP", "time": 1758013200 }
+        ]
+      }
+    },
+    "carve_awake_from_asleep_block": {
+      "description": "Continuous 6h asleep block (0..6h) with a missed VISIT at +2h05m and a second 3h sleep segment after a 15m wake; parent marks +2h..+2h20m as awake via awake_overrides",
+      "calendar": [
+        {
+          "uid": "seg-carve-1",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757979000,
+          "end_ts": 1758000600,
+          "duration": 21600,
+          "type": "auto_sleep",
+          "time": 1757979000
+        },
+        {
+          "uid": "seg-carve-2",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1758001500,
+          "end_ts": 1758012300,
+          "duration": 10800,
+          "type": "auto_sleep",
+          "time": 1758001500
+        }
+      ],
+      "activity": {
+        "covered": true,
+        "events": [
+          { "key": "FELL_ASLEEP", "time": 1757979000 },
+          { "key": "VISIT", "time": 1757986500 },
+          { "key": "WOKE_UP", "time": 1758000600 },
+          { "key": "FELL_ASLEEP", "time": 1758001500 },
+          { "key": "WOKE_UP", "time": 1758012300 }
+        ]
+      }
+    },
+    "false_start_within_first_hour": {
+      "description": "Awake block starting 40m into the night (25m duration with VISIT) auto-classifies as false_start (-2 pts, excluded from wake_count and long-wake penalty), while a true wake at +4h counts as the 1st parent-assisted wake (-5 pts)",
+      "calendar": [
+        {
+          "uid": "seg-fs-1",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757979000,
+          "end_ts": 1757981400,
+          "duration": 2400,
+          "type": "auto_sleep",
+          "time": 1757979000
+        },
+        {
+          "uid": "seg-fs-2",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757982900,
+          "end_ts": 1757993400,
+          "duration": 10500,
+          "type": "auto_sleep",
+          "time": 1757982900
+        },
+        {
+          "uid": "seg-fs-3",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757994000,
+          "end_ts": 1758015600,
+          "duration": 21600,
+          "type": "auto_sleep",
+          "time": 1757994000
+        }
+      ],
+      "activity": {
+        "covered": true,
+        "events": [
+          { "key": "FELL_ASLEEP", "time": 1757979000 },
+          { "key": "WOKE_UP", "time": 1757981400 },
+          { "key": "VISIT", "time": 1757981580 },
+          { "key": "FELL_ASLEEP", "time": 1757982900 },
+          { "key": "WOKE_UP", "time": 1757993400 },
+          { "key": "VISIT", "time": 1757993520 },
+          { "key": "FELL_ASLEEP", "time": 1757994000 },
+          { "key": "WOKE_UP", "time": 1758015600 }
+        ]
+      }
     }
   }
 }

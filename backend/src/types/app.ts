@@ -39,12 +39,21 @@ export interface SleepScoreBreakdown {
     ideal_bedtime_range: [number, number];
     excess_wake_penalty: number;
     long_wake_penalty: number;
+    false_start_penalty: number;
     /** Deprecated: all self-settled wakes are now excluded from breaking the longest stretch. */
     brief_wake_minutes?: number;
     self_settled_wakes: number;
     parent_visit_wakes: number;
+    false_start_wakes: number;
     unknown_wakes: number;
   };
+}
+
+export interface SleepOverrideInterval {
+  /** Unix timestamp (seconds), start of the parent-marked asleep interval. */
+  start: number;
+  /** Unix timestamp (seconds), end of the parent-marked asleep interval (must be > start). */
+  end: number;
 }
 
 export interface SleepAnnotation {
@@ -55,6 +64,10 @@ export interface SleepAnnotation {
   notes?: string;
   /** Parent corrections to wake labels, keyed by the wake's start (unix seconds). */
   wake_overrides?: Record<string, WakeResponse>;
+  /** Parent-marked asleep intervals (unix seconds) that split or trim bundled awake blocks. */
+  sleep_overrides?: SleepOverrideInterval[];
+  /** Parent-marked awake intervals (unix seconds) that carve out wakes inside asleep blocks. */
+  awake_overrides?: SleepOverrideInterval[];
   /** Parent-logged sleep factors for this night (e.g. swaddle/sleep sack type, dream feed, white noise). */
   sleep_factors?: string[];
   /** Date (YYYY-MM-DD) these factors were carried over from; cleared once explicitly edited on this night. */

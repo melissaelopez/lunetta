@@ -1,5 +1,5 @@
 import type { NanitCalendarEntry } from '../types/nanit.js';
-import type { SleepAnnotation, SleepScoreBreakdown } from '../types/app.js';
+import type { SleepAnnotation, SleepOverrideInterval, SleepScoreBreakdown } from '../types/app.js';
 import { classifyWakes, findCheckIns, wakeCounts, type WakeDetail, type WindowActivity } from './night-activity.js';
 
 // ===== AGE-ADJUSTED EXPECTATIONS =====
@@ -228,19 +228,127 @@ export function pickMainNight(nights: NightSummary[]): NightSummary {
 // ===== MANUAL ADJUSTMENTS =====
 
 /**
- * Re-slice a night to a parent-supplied window. This is the fix for Nanit
- * mis-detecting when the night starts or ends:
- *  - segments outside the window are dropped, straddling ones are trimmed
+ * Normalize parent-marked asleep intervals: floor to integer unix seconds,
+ * discard invalid/empty ranges, sort chronologically, and merge overlapping or
+ * touching ranges.
+ */
+export function normalizeSleepOverrides(
+  intervals?: SleepOverrideInterval[] | null,
+): SleepOverrideInterval[] {
+  if (!Array.isArray(intervals) || intervals.length === 0) return [];
+  const valid = intervals
+    .filter(
+      i =>
+        i &&
+        typeof i.start === 'number' &&
+        typeof i.end === 'number' &&
+        Number.isFinite(i.start) &&
+        Number.isFinite(i.end),
+    )
+    .map(i => ({ start: Math.floor(i.start), end: Math.floor(i.end) }))
+    .filter(i => i.end > i.start)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  if (valid.length === 0) return [];
+
+  const merged: SleepOverrideInterval[] = [valid[0]];
+  for (let i = 1; i < valid.length; i++) {
+    const prev = merged[merged.length - 1];
+    if (valid[i].start <= prev.end) {
+      prev.end = Math.max(prev.end, valid[i].end);
+    } else {
+      merged.push(valid[i]);
+    }
+  }
+  return merged;
+}
+
+/** Merge overlapping or touching sleep segments so the timeline and gap math stay clean. */
+function mergeOverlappingSegments(segments: NanitCalendarEntry[]): NanitCalendarEntry[] {
+  if (segments.length <= 1) return segments;
+  const sorted = [...segments].sort((a, b) => a.begin_ts - b.begin_ts || a.end_ts - b.end_ts);
+  const merged: NanitCalendarEntry[] = [{ ...sorted[0] }];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = merged[merged.length - 1];
+    const curr = sorted[i];
+    if (curr.begin_ts <= prev.end_ts) {
+      prev.end_ts = Math.max(prev.end_ts, curr.end_ts);
+      prev.duration = prev.end_ts - prev.begin_ts;
+    } else {
+      merged.push({ ...curr });
+    }
+  }
+  return merged;
+}
+
+/** Sub-minute sliver threshold (seconds) when snapping a manual split to an adjacent sleep edge. */
+const SLIVER_SNAP_SEC = 60;
+
+/**
+ * Subtract parent-marked awake intervals from merged sleep segments.
+ * Near-edge boundaries (<60s from a segment's start or end) snap to the edge
+ * so minute-level edits never leave phantom 0m sleep slivers.
+ */
+function subtractAwakeOverrides(
+  segments: NanitCalendarEntry[],
+  awakeOverrides: SleepOverrideInterval[],
+): NanitCalendarEntry[] {
+  let current = segments;
+  for (const ov of awakeOverrides) {
+    const next: NanitCalendarEntry[] = [];
+    for (const seg of current) {
+      if (ov.end <= seg.begin_ts || ov.start >= seg.end_ts) {
+        next.push(seg);
+        continue;
+      }
+      let s = Math.max(ov.start, seg.begin_ts);
+      let e = Math.min(ov.end, seg.end_ts);
+      if (s > seg.begin_ts && s - seg.begin_ts < SLIVER_SNAP_SEC) s = seg.begin_ts;
+      if (e < seg.end_ts && seg.end_ts - e < SLIVER_SNAP_SEC) e = seg.end_ts;
+
+      if (s > seg.begin_ts) {
+        next.push({
+          ...seg,
+          begin_ts: seg.begin_ts,
+          end_ts: s,
+          duration: s - seg.begin_ts,
+        });
+      }
+      if (e < seg.end_ts) {
+        next.push({
+          ...seg,
+          uid: `${seg.uid}-after-${e}`,
+          begin_ts: e,
+          end_ts: seg.end_ts,
+          duration: seg.end_ts - e,
+          time: e,
+        });
+      }
+    }
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * Re-slice a night to a parent-supplied window and/or apply manual asleep
+ * (`sleep_overrides`) and awake (`awake_overrides`) intervals:
+ *  - segments outside custom start/end are dropped, straddling ones are trimmed
  *  - if the custom start is earlier than the first detected segment (Nanit
  *    missed the beginning of the night), the first segment is extended back
  *    to it; likewise the last segment is extended to a later custom end
+ *  - manual `sleep_overrides` are clamped to the night window, snapped to
+ *    adjacent segment edges when within <60s, and coalesced into sleep
+ *  - manual `awake_overrides` are carved out of sleep segments (with <60s
+ *    edge snapping) to create or expand wakes; guarded so a night never empties
  *  - duration, wakes, gaps, and longest stretch are all recomputed
  */
 export function applyAnnotation(night: NightSummary, annotation?: SleepAnnotation | null): NightSummary {
   if (!annotation) return night;
   const hasStart = typeof annotation.custom_start_time === 'number';
   const hasEnd = typeof annotation.custom_end_time === 'number';
-  if (!hasStart && !hasEnd) return night;
+  const sleepOverrides = normalizeSleepOverrides(annotation.sleep_overrides);
+  const awakeOverrides = normalizeSleepOverrides(annotation.awake_overrides);
+  if (!hasStart && !hasEnd && sleepOverrides.length === 0 && awakeOverrides.length === 0) return night;
 
   const start = hasStart ? annotation.custom_start_time! : night.night_start;
   const end = hasEnd ? annotation.custom_end_time! : night.night_end;
@@ -257,6 +365,54 @@ export function applyAnnotation(night: NightSummary, annotation?: SleepAnnotatio
     if (hasStart && segs[0].begin_ts > start) segs[0] = { ...segs[0], begin_ts: start };
     const last = segs.length - 1;
     if (hasEnd && segs[last].end_ts < end) segs[last] = { ...segs[last], end_ts: end };
+  }
+
+  if (sleepOverrides.length > 0) {
+    const baseMerged = mergeOverlappingSegments(segs);
+    const template = baseMerged[0] ?? night.sleep_segments[0];
+    const additions: NanitCalendarEntry[] = [];
+    for (const ov of sleepOverrides) {
+      let s = Math.max(ov.start, start);
+      let e = Math.min(ov.end, end);
+      if (e <= s) continue;
+      // Snap near-edge boundaries (<60s) to adjacent sleep segments so minute-level edits never leave phantom 0m wakes
+      for (const seg of baseMerged) {
+        if (s > seg.end_ts && s - seg.end_ts < SLIVER_SNAP_SEC) {
+          s = seg.end_ts;
+        }
+        if (e < seg.begin_ts && seg.begin_ts - e < SLIVER_SNAP_SEC) {
+          e = seg.begin_ts;
+        }
+      }
+      if (e > s) {
+        additions.push({
+          ...template,
+          uid: `manual-asleep-${s}-${e}`,
+          begin_ts: s,
+          end_ts: e,
+          duration: e - s,
+          type: 'auto_sleep',
+          time: s,
+        });
+      }
+    }
+    if (additions.length > 0) {
+      segs = mergeOverlappingSegments([...baseMerged, ...additions]);
+    }
+  }
+
+  if (awakeOverrides.length > 0) {
+    const mergedBeforeCarve = mergeOverlappingSegments(segs);
+    const clampedAwake = awakeOverrides
+      .map(ov => ({ start: Math.max(ov.start, start), end: Math.min(ov.end, end) }))
+      .filter(ov => ov.end > ov.start);
+    if (clampedAwake.length > 0) {
+      const carved = subtractAwakeOverrides(mergedBeforeCarve, clampedAwake);
+      // Guard: never let an awake override wipe out the entire night's sleep segments
+      if (carved.length > 0) {
+        segs = carved;
+      }
+    }
   }
 
   segs = segs.map(s => ({ ...s, duration: s.end_ts - s.begin_ts }));
@@ -348,10 +504,13 @@ function expectedStretchHours(adjAge: number): number {
   return adjAge < 1 ? 2.5 : adjAge < 3 ? 3 : adjAge < 6 ? 4 : adjAge < 9 ? 6 : 8;
 }
 
+/** Continuity deduction per false start (awake block starting within the first hour of the night). */
+export const FALSE_START_PENALTY_POINTS = 2;
+
 export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepScoreBreakdown {
   const { birthdate, prematureWeeks = 0, annotation, tzOffset = 0, bedtimeHour, normalWakeMinutes: customNormalWakeMinutes, activity } = opts;
   const night = applyAnnotation(rawNight, annotation);
-  const wakes = classifyWakes(night.gaps, activity, annotation?.wake_overrides);
+  const wakes = classifyWakes(night.gaps, activity, annotation?.wake_overrides, night.night_start);
   const counts = wakeCounts(wakes);
 
   // Score against the age the baby was on that night, not today
@@ -360,11 +519,13 @@ export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepSco
   const hasCustomNormalWake = typeof customNormalWakeMinutes === 'number' && Number.isFinite(customNormalWakeMinutes) && customNormalWakeMinutes > 0;
   const normalWakeMinutes = hasCustomNormalWake ? Math.round(customNormalWakeMinutes!) : expect.normalWakeDuration;
 
-  // Gaps the parent corrected to "Baby asleep" are false wakes: count them as sleep, not wakes
+  // Gaps the parent corrected to "Baby asleep" are false wakes: count them as sleep, not wakes.
+  // False starts (within the 1st hour or marked by parent) are awake time, not counted as true night wakes.
   const falseWakeMinutes = wakes
     .filter(w => w.response === 'asleep')
     .reduce((sum, w) => sum + w.duration_minutes, 0);
-  const realWakes = wakes.filter(w => w.response !== 'asleep');
+  const falseStarts = wakes.filter(w => w.response === 'false_start');
+  const realWakes = wakes.filter(w => w.response !== 'asleep' && w.response !== 'false_start');
 
   const actualSleepMinutes = night.total_duration_minutes + falseWakeMinutes;
   const targetMinutes = expect.nightSleepHours.ideal * 60;
@@ -385,13 +546,16 @@ export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepSco
   // quality for parents and progress over time show up clearly:
   //   1st = -5, 2nd = -10 (-15 total), 3rd = -15 (-30 total), 4th = -20 (-50 -> floor 0)
   // Self-settled wakes carry 0 visit penalty, and running long costs half.
+  // False starts (waking within the first hour of the night) are not counted as
+  // true wakes and carry a flat -2 pt penalty each instead of the progressive wake penalty.
   let continuityScore = 40;
 
   const totalWakes = realWakes.length;
   const disruptiveWakes = totalWakes - counts.self_settled;
   const rawAssistedPenalty = (5 * disruptiveWakes * (disruptiveWakes + 1)) / 2;
   const excessWakePenalty = Math.min(rawAssistedPenalty, 40);
-  continuityScore -= excessWakePenalty;
+  const falseStartPenalty = falseStarts.length * FALSE_START_PENALTY_POINTS;
+  continuityScore -= excessWakePenalty + falseStartPenalty;
 
   // -1 per 5 minutes a wake runs past the normal duration, capped at -5 per wake
   let longWakePenalty = 0;
@@ -480,8 +644,10 @@ export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepSco
       ideal_bedtime_range: [idealStart, idealEnd],
       excess_wake_penalty: excessWakePenalty,
       long_wake_penalty: longWakePenalty,
+      false_start_penalty: falseStartPenalty,
       self_settled_wakes: counts.self_settled,
       parent_visit_wakes: counts.parent_visit + counts.taken_out,
+      false_start_wakes: counts.false_start,
       unknown_wakes: counts.unknown,
     },
   };

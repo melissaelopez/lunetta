@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, Settings, Moon, Clock, Sparkles, TrendingUp, Video, Loader2, History } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { ChevronLeft, ChevronRight, Settings, Moon, Clock, Sparkles, TrendingUp, Video, Loader2, History, Calendar } from 'lucide-react';
 import { DateTime } from 'luxon';
 import { Nav } from './Nav';
 import { SettingsPanel } from './SettingsPanel';
 import { SleepScoreCard } from '../sleep/SleepScoreCard';
 import { SleepTimeline } from '../sleep/SleepTimeline';
-import { NightAdjustCard } from '../sleep/NightAdjustCard';
+import { NightAdjustModal } from '../sleep/NightAdjustCard';
 import { DayActivityCard } from '../sleep/DayActivityCard';
 import { ErrorState } from '../common/ErrorState';
 import { SectionCarouselTabs, type CarouselTab } from '../common/SectionCarouselTabs';
@@ -41,9 +41,11 @@ export function Dashboard() {
   const [lastNightDate, setLastNightDate] = useState<string | null>(null);
   const [findingLastNight, setFindingLastNight] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState('timeline');
   const [tonightTab, setTonightTab] = useState('timeline');
   const [liveScore, setLiveScore] = useState<ScoredNight | null>(null);
+  const dateInputRef = useRef<HTMLInputElement>(null);
   const { settings, setSettings } = useSettings(baby?.uid);
 
   // Determine which night (if any) is currently in progress right now.
@@ -162,6 +164,8 @@ export function Dashboard() {
   const isOnLastNight = effectiveDate === (lastNightDate ?? fallbackLastNight);
   const isLatest = effectiveDate >= maxDate;
   const displayDate = DateTime.fromISO(effectiveDate).toFormat('EEE, MMM d');
+  const rawMinDate = baby?.birthdate?.slice(0, 10);
+  const minDate = rawMinDate && /^\d{4}-\d{2}-\d{2}$/.test(rawMinDate) ? rawMinDate : undefined;
 
   const tonightTabs: CarouselTab[] = [
     {
@@ -169,7 +173,12 @@ export function Dashboard() {
       label: 'Timeline',
       icon: <Clock size={14} />,
       content: (
-        <SleepTimeline sleepScore={liveScore} baby={baby} onSaved={refetch} />
+        <SleepTimeline
+          sleepScore={liveScore}
+          baby={baby}
+          onSaved={refetch}
+          onAdjustNight={liveScore ? () => setAdjustOpen(true) : undefined}
+        />
       ),
     },
     {
@@ -230,10 +239,13 @@ export function Dashboard() {
       label: 'Timeline',
       icon: <Clock size={14} />,
       content: (
-        <>
-          <SleepTimeline sleepScore={sleepScore} loading={loading} baby={baby} onSaved={refetch} />
-          <NightAdjustCard baby={baby} night={sleepScore} loading={loading} onSaved={refetch} />
-        </>
+        <SleepTimeline
+          sleepScore={sleepScore}
+          loading={loading}
+          baby={baby}
+          onSaved={refetch}
+          onAdjustNight={sleepScore ? () => setAdjustOpen(true) : undefined}
+        />
       ),
     },
     {
@@ -371,16 +383,49 @@ export function Dashboard() {
           </div>
 
           <div className="flex items-center justify-center gap-2">
-            <button onClick={prevDay} className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800">
+            <button
+              type="button"
+              onClick={prevDay}
+              aria-label="Previous night"
+              className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
+            >
               <ChevronLeft size={20} />
             </button>
-            <span className="min-w-[160px] text-center text-sm font-medium text-slate-700 dark:text-slate-300">
-              Night of {displayDate}
-              {isNightInProgress && <span className="ml-1.5 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-400">LIVE</span>}
-            </span>
+            <div className="relative inline-flex min-w-[170px] items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-xs transition hover:border-indigo-300 hover:bg-indigo-50/40 focus-within:ring-2 focus-within:ring-indigo-400/50 dark:border-indigo-900/60 dark:bg-[#131636] dark:text-slate-200 dark:hover:border-indigo-500/60 dark:hover:bg-[#181c42]">
+              <Calendar size={14} className="shrink-0 text-indigo-500 dark:text-indigo-400" />
+              <span className="whitespace-nowrap">
+                Night of {displayDate}
+                {isNightInProgress && <span className="ml-1.5 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-400">LIVE</span>}
+              </span>
+              <input
+                ref={dateInputRef}
+                type="date"
+                aria-label="Pick a night date"
+                title="Jump to any night"
+                value={effectiveDate}
+                min={minDate}
+                max={maxDate}
+                onClick={() => {
+                  try {
+                    dateInputRef.current?.showPicker?.();
+                  } catch {
+                    // Fallback to native input activation on browsers without showPicker
+                  }
+                }}
+                onChange={e => {
+                  const val = e.target.value;
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                    setDate(val > maxDate ? maxDate : val);
+                  }
+                }}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
             <button
+              type="button"
               onClick={nextDay}
               disabled={isLatest}
+              aria-label="Next night"
               className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-slate-800"
             >
               <ChevronRight size={20} />
@@ -412,6 +457,7 @@ export function Dashboard() {
                 refreshKey={refreshKey}
                 onScoreLoaded={setLiveScore}
                 onSelectDate={setDate}
+                onAdjustNight={liveScore ? () => setAdjustOpen(true) : undefined}
               />
             </div>
             <div className="col-span-full flex min-w-0 flex-col gap-4 lg:col-span-1">
@@ -441,6 +487,7 @@ export function Dashboard() {
               babyName={settings.babyName || baby?.name}
               wakeHour={settings.wakeHour}
               onOpenSettings={() => setSettingsOpen(true)}
+              onAdjustNight={sleepScore ? () => setAdjustOpen(true) : undefined}
             />
             <div className="col-span-full flex min-w-0 flex-col gap-4 lg:col-span-1">
               <SleepFactorsCard
@@ -467,6 +514,14 @@ export function Dashboard() {
         onUpdate={setSettings}
         birthdate={baby?.birthdate}
         nanitName={baby?.name}
+      />
+
+      <NightAdjustModal
+        open={adjustOpen}
+        onClose={() => setAdjustOpen(false)}
+        baby={baby}
+        night={isNightInProgress ? liveScore : sleepScore}
+        onSaved={refetch}
       />
     </div>
   );

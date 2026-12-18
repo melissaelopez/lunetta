@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Moon, Activity, RefreshCw, TrendingUp, Sparkles, CheckCircle, AlertTriangle, Lightbulb } from 'lucide-react';
+import { Moon, Activity, RefreshCw, TrendingUp, Sparkles, CheckCircle, AlertTriangle, Lightbulb, PencilLine } from 'lucide-react';
 import { Card } from '../common/Card';
 import { ErrorState } from '../common/ErrorState';
 import { GeminiKeyInput } from '../common/GeminiKeyInput';
@@ -25,6 +25,7 @@ interface Props {
   refreshKey?: number;
   onScoreLoaded?: (score: ScoredNight | null) => void;
   onSelectDate?: (date: string) => void;
+  onAdjustNight?: () => void;
 }
 
 interface LiveNightData {
@@ -35,7 +36,7 @@ interface LiveNightData {
   lastEventTime: number | null;
 }
 
-export function NightInProgressCard({ baby, nightDate, nightStart, nightEnd, prematureWeeks, bedtimeHour, wakeHour, normalWakeMinutes, refreshKey = 0, onScoreLoaded, onSelectDate }: Props) {
+export function NightInProgressCard({ baby, nightDate, nightStart, nightEnd, prematureWeeks, bedtimeHour, wakeHour, normalWakeMinutes, refreshKey = 0, onScoreLoaded, onSelectDate, onAdjustNight }: Props) {
   const [data, setData] = useState<LiveNightData | null>(null);
   const [insights, setInsights] = useState<NightInsights | null>(null);
   const [insightsGeneratedAt, setInsightsGeneratedAt] = useState<number | null>(null);
@@ -177,10 +178,27 @@ export function NightInProgressCard({ baby, nightDate, nightStart, nightEnd, pre
       title="Night in Progress"
       className="col-span-full border-indigo-500/30"
       action={
-        <button onClick={fetchData} className="flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300">
-          <RefreshCw size={12} />
-          {lastRefresh.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onAdjustNight && data?.score && (
+            <button
+              type="button"
+              onClick={onAdjustNight}
+              title="Adjust bedtime or wake time"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                data.score.details?.adjusted
+                  ? 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200/80 dark:bg-indigo-500/20 dark:text-indigo-200 dark:hover:bg-indigo-500/30'
+                  : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 dark:border-indigo-900/60 dark:bg-[#181c42] dark:text-indigo-200/85 dark:hover:border-indigo-500/60 dark:hover:text-white'
+              }`}
+            >
+              <PencilLine size={11} />
+              {data.score.details?.adjusted ? 'Adjusted' : 'Adjust night'}
+            </button>
+          )}
+          <button onClick={fetchData} className="flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300">
+            <RefreshCw size={12} />
+            {lastRefresh.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+          </button>
+        </div>
       }
     >
       <div className="space-y-4">
@@ -242,8 +260,15 @@ export function NightInProgressCard({ baby, nightDate, nightStart, nightEnd, pre
                   Running score: <span className="font-semibold text-slate-900 dark:text-white">{data.score.total_score}/100</span>
                 </p>
                 <StatusChip tier={rateTotalScore(data.score.total_score)} />
-                {data.score.details.wake_count > 0 && (
-                  <span className="text-xs text-slate-600 dark:text-slate-400">({data.score.details.wake_count} wakes so far)</span>
+                {(data.score.details.wake_count > 0 || (data.score.expectations?.false_start_wakes ?? 0) > 0) && (
+                  <span className="text-xs text-slate-600 dark:text-slate-400">
+                    ({[
+                      data.score.details.wake_count > 0 ? `${data.score.details.wake_count} wake${data.score.details.wake_count === 1 ? '' : 's'}` : '',
+                      (data.score.expectations?.false_start_wakes ?? 0) > 0
+                        ? `${data.score.expectations.false_start_wakes} false start${data.score.expectations.false_start_wakes === 1 ? '' : 's'}`
+                        : '',
+                    ].filter(Boolean).join(', ')} so far)
+                  </span>
                 )}
               </div>
               {data.score.details.longest_stretch_minutes > 0 && (

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { buildNightSummaries, longestStretchMinutes, scoreNight } from '../src/services/sleep-scorer.js';
+import { applyAnnotation, buildNightSummaries, longestStretchMinutes, normalizeSleepOverrides, scoreNight } from '../src/services/sleep-scorer.js';
 import { classifyWakes, type WindowActivity } from '../src/services/night-activity.js';
 import type { NanitCalendarEntry } from '../src/types/nanit.js';
 import type { SleepAnnotation } from '../src/types/app.js';
@@ -277,4 +277,232 @@ test('Option A continuity deducts progressively (-5, -10, -15, -20) for any pare
   assert.equal(fourVisits.expectations.parent_visit_wakes, 4);
   assert.equal(fourVisits.expectations.excess_wake_penalty, 40);
   assert.equal(fourVisits.continuity_score, 0);
+});
+
+test('sleep_overrides splits a bundled awake block in the middle into independent wakes and recomputes sleep/stretch/score', () => {
+  const s = fixture.scenarios.split_bundled_awake_block;
+  const [night] = buildNightSummaries(s.calendar);
+  const gapStart = s.calendar[0].end_ts; // 1757993400 (4h after bedtime)
+  const gapEnd = s.calendar[1].begin_ts; // 1757998800 (5h30m after bedtime)
+
+  // Baseline before split: 1 giant 90m parent_visit wake
+  const baseline = scoreNight(night, baseScoreOpts(s.activity));
+  assert.equal(baseline.details.total_sleep_minutes, 480);
+  assert.equal(baseline.details.longest_stretch_minutes, 240);
+  assert.equal(baseline.details.wake_count, 1);
+  assert.equal(baseline.expectations.parent_visit_wakes, 1);
+  assert.equal(baseline.expectations.long_wake_penalty, 5);
+
+  // Split middle: mark +15m..+70m (55m) as asleep -> 15m self_settled wake + 55m asleep + 20m parent_visit wake
+  const splitAnnotation: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    sleep_overrides: [{ start: gapStart + 15 * 60, end: gapStart + 70 * 60 }],
+    updated_at: 1758020000000,
+  };
+  const adjusted = applyAnnotation(night, splitAnnotation);
+  assert.equal(adjusted.sleep_segments.length, 3);
+  assert.equal(adjusted.gaps.length, 2);
+
+  const split = scoreNight(night, baseScoreOpts(s.activity, splitAnnotation));
+  assert.equal(split.details.total_sleep_minutes, 535);
+  assert.equal(split.details.wake_count, 2);
+  assert.equal(split.expectations.self_settled_wakes, 1);
+  assert.equal(split.expectations.parent_visit_wakes, 1);
+  assert.equal(split.details.wakes[0].response, 'self_settled');
+  assert.equal(split.details.wakes[0].duration_minutes, 15);
+  assert.equal(split.details.wakes[1].response, 'parent_visit');
+  assert.equal(split.details.wakes[1].duration_minutes, 20);
+  // Longest stretch bridges seg1 (240m) + self-settled wake (15m) + manual asleep slice (55m) = 310m
+  assert.equal(split.details.longest_stretch_minutes, 310);
+  assert.deepEqual(split.details.longest_stretch, {
+    start: s.calendar[0].begin_ts,
+    end: gapStart + 70 * 60,
+    duration_minutes: 310,
+  });
+
+  // Subsequent wake_override on one of the split wakes works independently
+  const withWakeOverride: SleepAnnotation = {
+    ...splitAnnotation,
+    wake_overrides: { [String(gapStart + 70 * 60)]: 'taken_out' },
+  };
+  const splitAndOverridden = scoreNight(night, baseScoreOpts(s.activity, withWakeOverride));
+  assert.equal(splitAndOverridden.details.wakes[1].response, 'taken_out');
+  assert.equal(splitAndOverridden.details.wakes[1].source, 'parent');
+  assert.equal(gapEnd - (gapStart + 70 * 60), 20 * 60);
+});
+
+test('sleep_overrides trims start or end of an awake block cleanly and snaps sub-minute slivers', () => {
+  const s = fixture.scenarios.split_bundled_awake_block;
+  const [night] = buildNightSummaries(s.calendar);
+  const gapStart = s.calendar[0].end_ts;
+  const gapEnd = s.calendar[1].begin_ts;
+
+  // Trim start: baby was actually still asleep for the first 70m of the 90m block
+  const trimStartAnnotation: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    sleep_overrides: [{ start: gapStart, end: gapStart + 70 * 60 }],
+    updated_at: 1758020000000,
+  };
+  const trimmedStart = scoreNight(night, baseScoreOpts(s.activity, trimStartAnnotation));
+  assert.equal(trimmedStart.details.total_sleep_minutes, 550);
+  assert.equal(trimmedStart.details.wake_count, 1);
+  assert.equal(trimmedStart.details.wakes[0].start, gapStart + 70 * 60);
+  assert.equal(trimmedStart.details.wakes[0].duration_minutes, 20);
+  assert.equal(trimmedStart.details.wakes[0].response, 'parent_visit');
+  assert.equal(trimmedStart.details.longest_stretch_minutes, 310);
+
+  // Trim end 30s shy of gapEnd: sub-minute sliver (<60s) snaps cleanly to gapEnd with no phantom 0m wake,
+  // and the VISIT at +72m becomes a check-in while asleep.
+  const trimEndSliverAnnotation: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    sleep_overrides: [{ start: gapStart + 20 * 60, end: gapEnd - 30 }],
+    updated_at: 1758020000000,
+  };
+  const trimmedEnd = scoreNight(night, baseScoreOpts(s.activity, trimEndSliverAnnotation));
+  assert.equal(trimmedEnd.details.total_sleep_minutes, 550);
+  assert.equal(trimmedEnd.details.wake_count, 1);
+  assert.equal(trimmedEnd.details.wakes[0].start, gapStart);
+  assert.equal(trimmedEnd.details.wakes[0].duration_minutes, 20);
+  assert.equal(trimmedEnd.details.wakes[0].response, 'self_settled');
+  assert.equal(trimmedEnd.details.check_ins.length, 1);
+  assert.equal(trimmedEnd.details.longest_stretch_minutes, 570);
+});
+
+test('normalizeSleepOverrides sorts, deduplicates, filters invalid ranges, and merges touching/overlapping intervals', () => {
+  const normalized = normalizeSleepOverrides([
+    { start: 2000, end: 2500 },
+    { start: 1000, end: 1500 },
+    { start: 1500, end: 1800 },
+    { start: 2400, end: 2900 },
+    { start: 3000, end: 3000 }, // invalid empty
+    { start: 4000, end: 3500 }, // invalid reversed
+  ]);
+  assert.deepEqual(normalized, [
+    { start: 1000, end: 1800 },
+    { start: 2000, end: 2900 },
+  ]);
+});
+
+test('awake_overrides carves a missed wake out of an asleep block, classifies camera VISITs, and updates sleep/stretch/score', () => {
+  const s = fixture.scenarios.carve_awake_from_asleep_block;
+  const [night] = buildNightSummaries(s.calendar);
+  const seg1Start = s.calendar[0].begin_ts; // 1757979000
+  const seg1End = s.calendar[0].end_ts; // 1758000600 (+6h)
+
+  // Baseline: 6h asleep + 15m self-settled wake + 3h asleep; VISIT at +2h05m looks like a check-in while asleep
+  const baseline = scoreNight(night, baseScoreOpts(s.activity));
+  assert.equal(baseline.details.total_sleep_minutes, 540);
+  assert.equal(baseline.details.wake_count, 1);
+  assert.equal(baseline.details.check_ins.length, 1);
+  assert.equal(baseline.details.longest_stretch_minutes, 555);
+
+  // Carve out +2h..+2h20m (20m) as awake -> VISIT at +2h05m is now inside the carved wake!
+  const carveStart = seg1Start + 120 * 60;
+  const carveEnd = seg1Start + 140 * 60;
+  const carveAnnotation: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    awake_overrides: [{ start: carveStart, end: carveEnd }],
+    updated_at: 1758020000000,
+  };
+  const carved = scoreNight(night, baseScoreOpts(s.activity, carveAnnotation));
+  assert.equal(carved.details.total_sleep_minutes, 520);
+  assert.equal(carved.details.wake_count, 2);
+  assert.equal(carved.details.check_ins.length, 0);
+  assert.equal(carved.details.wakes[0].start, carveStart);
+  assert.equal(carved.details.wakes[0].duration_minutes, 20);
+  assert.equal(carved.details.wakes[0].response, 'parent_visit');
+  assert.equal(carved.details.wakes[1].response, 'self_settled');
+  // Longest stretch is now [carveEnd .. seg2End] = 220m + 15m self-settled + 180m = 415m
+  assert.equal(carved.details.longest_stretch_minutes, 415);
+
+  // Edge trim with <60s sliver: marking [seg1End - 25m .. seg1End - 30s] as awake snaps to seg1End,
+  // expanding the adjacent 15m wake to 40m with no phantom 30s sleep sliver.
+  const expandWakeAnnotation: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    awake_overrides: [{ start: seg1End - 25 * 60, end: seg1End - 30 }],
+    updated_at: 1758020000000,
+  };
+  const adjusted = applyAnnotation(night, expandWakeAnnotation);
+  assert.equal(adjusted.sleep_segments.length, 2);
+  assert.equal(adjusted.gaps.length, 1);
+  assert.equal(adjusted.gaps[0].duration_minutes, 40);
+
+  // Guard: an awake_override spanning the entire night does not crash or empty sleep segments
+  const fullNightGuard: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    awake_overrides: [{ start: seg1Start, end: s.calendar[1].end_ts }],
+    updated_at: 1758020000000,
+  };
+  const guarded = applyAnnotation(night, fullNightGuard);
+  assert.ok(guarded.sleep_segments.length > 0);
+});
+
+test('awake block within first hour auto-classifies as false_start (-2 pts, excluded from wake_count) and can be manually overridden', () => {
+  const s = fixture.scenarios.false_start_within_first_hour;
+  const [night] = buildNightSummaries(s.calendar);
+  const falseStartTs = s.calendar[0].end_ts; // +40m after bedtime
+  const trueWakeTs = s.calendar[1].end_ts;   // +4h after bedtime
+
+  // Default: +40m block is auto-classified as false_start (-2 pts, no long-wake penalty), +4h is 1st true wake (-5 pts)
+  const scored = scoreNight(night, baseScoreOpts(s.activity));
+  assert.equal(scored.details.wakes[0].response, 'false_start');
+  assert.equal(scored.details.wakes[0].source, 'nanit');
+  assert.equal(scored.details.wakes[1].response, 'parent_visit');
+  assert.equal(scored.details.wake_count, 1);
+  assert.equal(scored.details.check_ins.length, 0);
+  assert.equal(scored.expectations.false_start_wakes, 1);
+  assert.equal(scored.expectations.false_start_penalty, 2);
+  assert.equal(scored.expectations.parent_visit_wakes, 1);
+  assert.equal(scored.expectations.excess_wake_penalty, 5);
+  assert.equal(scored.expectations.long_wake_penalty, 0);
+  assert.equal(scored.continuity_score, 33); // 40 - 5 - 2
+
+  // Parent manually overrides false start to parent_visit -> counts as 2nd true wake (-15) + long-wake penalty (-3 for 25m vs 10m normal)
+  const overriddenToWake = scoreNight(night, baseScoreOpts(s.activity, {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    wake_overrides: { [String(falseStartTs)]: 'parent_visit' },
+    updated_at: 1758020000000,
+  }));
+  assert.equal(overriddenToWake.details.wakes[0].response, 'parent_visit');
+  assert.equal(overriddenToWake.details.wakes[0].source, 'parent');
+  assert.equal(overriddenToWake.details.wake_count, 2);
+  assert.equal(overriddenToWake.expectations.false_start_wakes, 0);
+  assert.equal(overriddenToWake.expectations.false_start_penalty, 0);
+  assert.equal(overriddenToWake.expectations.excess_wake_penalty, 15);
+  assert.equal(overriddenToWake.expectations.long_wake_penalty, 3);
+  assert.equal(overriddenToWake.continuity_score, 22);
+
+  // Parent manually overrides a later wake to false_start -> 0 true wakes, 2 false starts (-4 pts)
+  const overriddenToFalseStart = scoreNight(night, baseScoreOpts(s.activity, {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    wake_overrides: { [String(trueWakeTs)]: 'false_start' },
+    updated_at: 1758020000000,
+  }));
+  assert.equal(overriddenToFalseStart.details.wake_count, 0);
+  assert.equal(overriddenToFalseStart.expectations.false_start_wakes, 2);
+  assert.equal(overriddenToFalseStart.expectations.false_start_penalty, 4);
+  assert.equal(overriddenToFalseStart.expectations.excess_wake_penalty, 0);
+  assert.equal(overriddenToFalseStart.continuity_score, 36);
+
+  // Exact 60-minute boundary: +60m -> false_start, +61m -> regular wake
+  const nightStart = 1757979000;
+  const boundaryWakes = classifyWakes(
+    [
+      { start: nightStart + 3600, end: nightStart + 4200, duration_minutes: 10 },
+      { start: nightStart + 3660, end: nightStart + 4260, duration_minutes: 10 },
+    ],
+    { covered: true, events: [] },
+    null,
+    nightStart,
+  );
+  assert.equal(boundaryWakes[0].response, 'false_start');
+  assert.equal(boundaryWakes[1].response, 'self_settled');
 });

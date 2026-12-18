@@ -13,7 +13,7 @@ import {
   rateWakeTime,
   type SleepTier,
 } from '../../utils/sleepRating';
-import { Moon, Sun, Eye, Timer, Hourglass, ChevronDown, ChevronUp, Gauge } from 'lucide-react';
+import { Moon, Sun, Eye, Timer, Hourglass, ChevronDown, ChevronUp, Gauge, PencilLine } from 'lucide-react';
 import type { SleepScoreBreakdown } from '../../types';
 
 interface Props {
@@ -22,6 +22,7 @@ interface Props {
   babyName?: string;
   wakeHour?: number;
   onOpenSettings?: () => void;
+  onAdjustNight?: () => void;
 }
 
 interface MetricTileProps {
@@ -30,15 +31,22 @@ interface MetricTileProps {
   value: string | number;
   sub?: string;
   tier?: SleepTier | null;
+  onClick?: () => void;
 }
 
-function MetricTile({ icon, label, value, sub, tier }: MetricTileProps) {
-  return (
-    <div className="flex flex-col justify-between rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-indigo-900/50 dark:bg-[#181c42]/90">
+function MetricTile({ icon, label, value, sub, tier, onClick }: MetricTileProps) {
+  const baseClass = 'flex flex-col justify-between rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-indigo-900/50 dark:bg-[#181c42]/90';
+  const content = (
+    <>
       <div>
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
-          <span className="text-slate-400 dark:text-indigo-300/80">{icon}</span>
-          <span>{label}</span>
+        <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
+          <span className="flex items-center gap-1.5">
+            <span className="text-slate-400 dark:text-indigo-300/80">{icon}</span>
+            <span>{label}</span>
+          </span>
+          {onClick && (
+            <PencilLine size={11} className="shrink-0 text-slate-400/80 transition group-hover:text-indigo-500 dark:text-indigo-300/55 dark:group-hover:text-indigo-300" />
+          )}
         </div>
         <p className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
           {value}
@@ -52,11 +60,26 @@ function MetricTile({ icon, label, value, sub, tier }: MetricTileProps) {
           <StatusChip tier={tier} />
         </div>
       )}
-    </div>
+    </>
   );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title={`Adjust ${label.toLowerCase()}`}
+        className={`group text-left transition hover:border-indigo-300 hover:bg-indigo-50/40 focus:outline-none focus:ring-2 focus:ring-indigo-400/50 dark:hover:border-indigo-500/60 dark:hover:bg-[#202657] ${baseClass}`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={baseClass}>{content}</div>;
 }
 
-export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSettings }: Props) {
+export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSettings, onAdjustNight }: Props) {
   const [showWhy, setShowWhy] = useState(false);
 
   if (loading) {
@@ -101,6 +124,8 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
   };
   const settled = x?.self_settled_wakes ?? 0;
   const visited = x?.parent_visit_wakes ?? 0;
+  const falseStarts = x?.false_start_wakes ?? 0;
+  const falseStartPenalty = x?.false_start_penalty ?? 0;
   const hasVisitData = x?.self_settled_wakes !== undefined && d.wake_count > (x.unknown_wakes ?? 0);
 
   const why = x ? [
@@ -116,6 +141,7 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
       tier: continuityTier,
       note: `${d.wake_count} wake${d.wake_count === 1 ? '' : 's'}` +
         (hasVisitData ? ` (${settled} self-settled, ${visited} parent-assisted${x.unknown_wakes ? `, ${x.unknown_wakes} unknown` : ''})` : '') +
+        (falseStarts > 0 ? ` + ${falseStarts} false start${falseStarts === 1 ? '' : 's'} (−${falseStartPenalty})` : '') +
         (x.excess_wake_penalty > 0 ? `; parent-assisted wake penalty −${x.excess_wake_penalty}` : '; no parent-assisted wake penalty') +
         (x.long_wake_penalty > 0
           ? `; wakes longer than ${x.normal_wake_minutes} min${x.normal_wake_minutes_custom ? ' (your setting)' : ''} cost −${x.long_wake_penalty}`
@@ -138,15 +164,29 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
   return (
     <div className="col-span-full min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-indigo-900/50 dark:bg-[#131636] sm:p-5 lg:col-span-2">
       {/* Night headline */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white sm:text-xl">
           {headline}
         </h2>
-        {d.adjusted && (
+        {onAdjustNight ? (
+          <button
+            type="button"
+            onClick={onAdjustNight}
+            title="Adjust bedtime or wake time"
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              d.adjusted
+                ? 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200/80 dark:bg-indigo-500/20 dark:text-indigo-200 dark:hover:bg-indigo-500/30'
+                : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 dark:border-indigo-900/60 dark:bg-[#181c42] dark:text-indigo-200/85 dark:hover:border-indigo-500/60 dark:hover:text-white'
+            }`}
+          >
+            <PencilLine size={12} />
+            {d.adjusted ? 'Adjusted' : 'Adjust night'}
+          </button>
+        ) : d.adjusted ? (
           <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
             Adjusted
           </span>
-        )}
+        ) : null}
       </div>
 
       {/* Twilight Sleep Score Hero Banner */}
@@ -194,6 +234,7 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
           value={formatTime(d.bedtime)}
           sub={d.custom_bedtime ? `Adjusted: ${formatTime(d.custom_bedtime)}` : undefined}
           tier={timingTier}
+          onClick={onAdjustNight}
         />
         <MetricTile
           icon={<Sun size={13} />}
@@ -201,6 +242,7 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
           value={formatTime(d.wake_time)}
           sub={d.custom_wake_time ? `Adjusted: ${formatTime(d.custom_wake_time)}` : undefined}
           tier={wakeTier}
+          onClick={onAdjustNight}
         />
         <MetricTile
           icon={<Timer size={13} />}
@@ -220,13 +262,18 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
           icon={<Eye size={13} />}
           label="Wake-ups"
           value={d.wake_count}
-          sub={
-            hasVisitData && d.wake_count > 0
-              ? (settled > 0 ? `${settled} self-settled` : `${visited} parent visit${visited === 1 ? '' : 's'}`)
-              : d.wake_count === 0
-                ? 'Slept through'
-                : undefined
-          }
+          sub={(() => {
+            const parts: string[] = [];
+            if (hasVisitData && d.wake_count > 0) {
+              parts.push(settled > 0 ? `${settled} self-settled` : `${visited} parent visit${visited === 1 ? '' : 's'}`);
+            } else if (d.wake_count === 0) {
+              parts.push('Slept through');
+            }
+            if (falseStarts > 0) {
+              parts.push(`${falseStarts} false start${falseStarts === 1 ? '' : 's'}`);
+            }
+            return parts.length > 0 ? parts.join(' · ') : undefined;
+          })()}
           tier={continuityTier}
         />
       </div>
@@ -270,7 +317,7 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
                 </li>
               ))}
               <li className="pt-1 text-[10px] text-slate-400 dark:text-indigo-200/60">
-                Continuity (40 pts) deducts progressively for each parent-assisted wake (−5 for 1st, −10 for 2nd, −15 for 3rd, −20 for 4th) so progress toward fewer night visits shows clearly. Self-settled wakes carry 0 visit penalty (and running long costs half). Need more time for night feeds or holding baby upright? Adjust <strong>Normal wake length</strong> in{' '}
+                Continuity (40 pts) deducts progressively for each parent-assisted wake (−5 for 1st, −10 for 2nd, −15 for 3rd, −20 for 4th) so progress toward fewer night visits shows clearly. Wakes starting within the first hour count as false starts (−2 pts each) rather than night wakes. Self-settled wakes carry 0 visit penalty (and running long costs half). Need more time for night feeds or holding baby upright? Adjust <strong>Normal wake length</strong> in{' '}
                 {onOpenSettings ? (
                   <button
                     type="button"
