@@ -1,7 +1,7 @@
 import * as nanit from './nanit-client.js';
 import { NanitAuthError } from './nanit-client.js';
 import * as store from './store.js';
-import { applyAnnotation, buildNightSummaries, pickMainNight, scoreNight, type NightSummary } from './sleep-scorer.js';
+import { buildNightSummaries, pickMainNight, prepareNight, scoreNight, type NightSummary } from './sleep-scorer.js';
 import { nightWindowFromDateStr, pastNightDates, nightId, type NightWindow } from './night-windows.js';
 import { getWindowActivity } from './night-activity.js';
 import type { SleepAnnotation, SleepScoreBreakdown } from '../types/app.js';
@@ -91,7 +91,8 @@ export async function scoreWindow(
     normalWakeMinutes,
     activity,
   });
-  return { date: window.date, window, raw, night: applyAnnotation(raw, annotation), score, annotation };
+  const { night } = prepareNight(raw, annotation, activity);
+  return { date: window.date, window, raw, night, score, annotation };
 }
 
 /**

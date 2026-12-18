@@ -645,6 +645,66 @@
           { "key": "WOKE_UP", "time": 1758015600 }
         ]
       }
+    },
+    "clustered_parent_visit_session": {
+      "description": "Three fragmented parent-assisted mini-wakes (4m, 4m, 3m) separated by 6m and 7m sleep bridges (~24m total settling session) auto-cluster into 1 wake (-5 pts), followed later by a separate parent wake after a 20m bridge",
+      "calendar": [
+        {
+          "uid": "seg-cl-1",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757979000,
+          "end_ts": 1757993400,
+          "duration": 14400,
+          "type": "auto_sleep",
+          "time": 1757979000
+        },
+        {
+          "uid": "seg-cl-2",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757993640,
+          "end_ts": 1757994000,
+          "duration": 360,
+          "type": "auto_sleep",
+          "time": 1757993640
+        },
+        {
+          "uid": "seg-cl-3",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757994240,
+          "end_ts": 1757994660,
+          "duration": 420,
+          "type": "auto_sleep",
+          "time": 1757994240
+        },
+        {
+          "uid": "seg-cl-4",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757994840,
+          "end_ts": 1757996040,
+          "duration": 1200,
+          "type": "auto_sleep",
+          "time": 1757994840
+        },
+        {
+          "uid": "seg-cl-5",
+          "baby_uid": "fixture-baby-001",
+          "begin_ts": 1757996400,
+          "end_ts": 1758014400,
+          "duration": 18000,
+          "type": "auto_sleep",
+          "time": 1757996400
+        }
+      ],
+      "activity": {
+        "covered": true,
+        "events": [
+          { "key": "FELL_ASLEEP", "time": 1757979000 },
+          { "key": "VISIT", "time": 1757993460 },
+          { "key": "VISIT", "time": 1757994060 },
+          { "key": "REMOVED", "time": 1757994720 },
+          { "key": "VISIT", "time": 1757996100 }
+        ]
+      }
     }
   }
 }

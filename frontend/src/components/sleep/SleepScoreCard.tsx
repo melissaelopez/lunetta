@@ -317,7 +317,7 @@ export function SleepScoreCard({ score, loading, babyName, wakeHour, onOpenSetti
                 </li>
               ))}
               <li className="pt-1 text-[10px] text-slate-400 dark:text-indigo-200/60">
-                Continuity (40 pts) deducts progressively for each parent-assisted wake (−5 for 1st, −10 for 2nd, −15 for 3rd, −20 for 4th) so progress toward fewer night visits shows clearly. Wakes starting within the first hour count as false starts (−2 pts each) rather than night wakes. Self-settled wakes carry 0 visit penalty (and running long costs half). Need more time for night feeds or holding baby upright? Adjust <strong>Normal wake length</strong> in{' '}
+                Continuity (40 pts) deducts progressively for each parent-assisted wake (−5 for 1st, −10 for 2nd, −15 for 3rd, −20 for 4th) so progress toward fewer night visits shows clearly. Parent-assisted wakes starting within the first hour count as false starts (−2 pts each) rather than night wakes. Self-settled wakes carry 0 visit penalty (and running long costs half). Need more time for night feeds or holding baby upright? Adjust <strong>Normal wake length</strong> in{' '}
                 {onOpenSettings ? (
                   <button
                     type="button"

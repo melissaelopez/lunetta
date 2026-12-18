@@ -58,12 +58,21 @@ const CHART_COLORS = {
   },
 } as const;
 
+type TrendRange = 7 | 14 | 30 | 'all';
+
+const TREND_RANGES: { value: TrendRange; label: string }[] = [
+  { value: 7, label: '7d' },
+  { value: 14, label: '14d' },
+  { value: 30, label: '30d' },
+  { value: 'all', label: 'All time' },
+];
+
 export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }: Props) {
   const [trend, setTrend] = useState<TrendPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [days, setDays] = useState(7);
+  const [days, setDays] = useState<TrendRange>(7);
   const isDark = useIsDark();
   const colors = isDark ? CHART_COLORS.dark : CHART_COLORS.light;
 
@@ -116,6 +125,8 @@ export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }:
   });
 
   const hasUnknownWakes = chartData.some(d => (d.unknownWakes ?? 0) > 0);
+  const denseChart = chartData.length > 45;
+  const recordedNightsCount = trend.filter(t => t.score !== null).length;
 
   const stretchValues = trend
     .map(t => t.longest_stretch_minutes)
@@ -130,18 +141,19 @@ export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }:
       title="Sleep Trends"
       className="col-span-full"
       action={
-        <div className="flex gap-1">
-          {[7, 14, 30].map(d => (
+        <div className="flex flex-wrap gap-1">
+          {TREND_RANGES.map(opt => (
             <button
-              key={d}
-              onClick={() => setDays(d)}
+              key={String(opt.value)}
+              type="button"
+              onClick={() => setDays(opt.value)}
               className={`rounded px-2 py-0.5 text-xs font-medium transition ${
-                days === d
+                days === opt.value
                   ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300'
                   : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
               }`}
             >
-              {d}d
+              {opt.label}
             </button>
           ))}
         </div>
@@ -151,13 +163,18 @@ export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }:
         <p className="py-8 text-center text-sm text-slate-400">No trend data available</p>
       ) : (
         <div className="space-y-6">
+          {days === 'all' && trend.length > 0 && (
+            <p className="-mb-2 text-[11px] text-slate-400 dark:text-indigo-200/60">
+              Showing {recordedNightsCount} recorded night{recordedNightsCount === 1 ? '' : 's'} ({trend[0].date} to {trend[trend.length - 1].date})
+            </p>
+          )}
           {/* Score trend */}
           <div>
             <p className="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">Sleep Score</p>
             <ResponsiveContainer width="100%" height={160}>
               <LineChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke={colors.grid} />
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: colors.tick }} />
+                <XAxis dataKey="date" minTickGap={24} tick={{ fontSize: 11, fill: colors.tick }} />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: colors.tick }} />
                 <Tooltip
                   contentStyle={{ backgroundColor: colors.tooltipBg, border: `1px solid ${colors.tooltipBorder}`, borderRadius: 8, fontSize: 12, color: colors.tooltipText }}
@@ -168,7 +185,8 @@ export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }:
                   dataKey="score"
                   stroke={colors.score}
                   strokeWidth={2}
-                  dot={{ fill: colors.score, r: 3 }}
+                  dot={denseChart ? false : { fill: colors.score, r: 3 }}
+                  activeDot={{ r: 4 }}
                   connectNulls
                 />
               </LineChart>
@@ -188,7 +206,7 @@ export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }:
             <ResponsiveContainer width="100%" height={160}>
               <LineChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke={colors.grid} />
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: colors.tick }} />
+                <XAxis dataKey="date" minTickGap={24} tick={{ fontSize: 11, fill: colors.tick }} />
                 <YAxis
                   domain={[0, (dataMax: number) => Math.max(4, Math.ceil(dataMax))]}
                   tickFormatter={(v: number) => `${v}h`}
@@ -205,7 +223,8 @@ export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }:
                   name="Longest stretch"
                   stroke={colors.stretch}
                   strokeWidth={2}
-                  dot={{ fill: colors.stretch, r: 3 }}
+                  dot={denseChart ? false : { fill: colors.stretch, r: 3 }}
+                  activeDot={{ r: 4 }}
                   connectNulls
                 />
               </LineChart>
@@ -218,7 +237,7 @@ export function SleepTrendChart({ baby, bedtimeHour, wakeHour, prematureWeeks }:
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke={colors.grid} />
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: colors.tick }} />
+                <XAxis dataKey="date" minTickGap={24} tick={{ fontSize: 11, fill: colors.tick }} />
                 <YAxis yAxisId="hours" tickFormatter={(v: number) => `${v}h`} tick={{ fontSize: 11, fill: colors.tick }} />
                 <YAxis yAxisId="wakes" orientation="right" allowDecimals={false} tick={{ fontSize: 11, fill: colors.tick }} />
                 <Tooltip

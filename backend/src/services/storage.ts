@@ -80,6 +80,10 @@ export interface NightRecordSummary {
   score: number;
   longest_stretch_minutes: number;
   total_sleep_minutes: number;
+  wake_count?: number;
+  self_settled_wakes?: number;
+  parent_visit_wakes?: number;
+  unknown_wakes?: number;
 }
 
 export interface CachedSleepRecords {

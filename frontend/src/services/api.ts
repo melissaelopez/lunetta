@@ -392,7 +392,7 @@ export interface TrendPoint {
 export async function getSleepTrend(
   babyUid: string,
   birthdate: string,
-  days: number = 7,
+  days: number | 'all' = 7,
   bedtimeHour: number = 19,
   wakeHour: number = 8,
   prematureWeeks: number = 0,

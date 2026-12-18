@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeAllTimeRecords, shiftDateStr } from '../src/services/sleep-records.js';
+import { buildAllTimeTrendSeries, computeAllTimeRecords, shiftDateStr } from '../src/services/sleep-records.js';
 import { nightWindowFromDateStr, parseHourParam } from '../src/services/night-windows.js';
 
 test('computeAllTimeRecords returns null metrics for empty history', () => {
@@ -48,4 +48,42 @@ test('nightWindowFromDateStr and parseHourParam support half-hour increments acc
   const w = nightWindowFromDateStr('2026-11-22', 19.5, 7.5, 0);
   assert.equal(new Date(w.start * 1000).toISOString(), '2026-11-22T19:30:00.000Z');
   assert.equal(new Date(w.end * 1000).toISOString(), '2026-11-23T11:30:00.000Z');
+});
+
+test('buildAllTimeTrendSeries spans earliest recorded night through endDate with null rows for missing nights', () => {
+  const series = buildAllTimeTrendSeries(
+    {
+      '2026-11-20': {
+        date: '2026-11-20',
+        score: 88,
+        longest_stretch_minutes: 390,
+        total_sleep_minutes: 620,
+        wake_count: 2,
+        self_settled_wakes: 1,
+        parent_visit_wakes: 1,
+        unknown_wakes: 0,
+      },
+      '2026-11-22': {
+        date: '2026-11-22',
+        score: 95,
+        longest_stretch_minutes: 480,
+        total_sleep_minutes: 660,
+        wake_count: 1,
+        self_settled_wakes: 1,
+        parent_visit_wakes: 0,
+        unknown_wakes: 0,
+      },
+    },
+    '2026-11-23',
+  );
+
+  assert.equal(series.length, 4);
+  assert.deepEqual(series.map(s => s.date), ['2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23']);
+  assert.equal(series[0].score, 88);
+  assert.equal(series[0].parent_visit_wakes, 1);
+  assert.equal(series[1].score, null);
+  assert.equal(series[1].total_sleep_minutes, null);
+  assert.equal(series[2].score, 95);
+  assert.equal(series[2].self_settled_wakes, 1);
+  assert.equal(series[3].score, null);
 });

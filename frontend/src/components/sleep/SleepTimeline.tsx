@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, PencilLine, Play, Scissors, Undo2, Video, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Merge, PencilLine, Play, Scissors, Undo2, Video, X } from 'lucide-react';
 import { Card } from '../common/Card';
 import { formatDuration } from '../../utils/date';
 import { errorMessage } from '../../utils/errors';
@@ -43,6 +43,7 @@ interface Bar {
 
 const VIDEO_FEED_LIMIT = 500;
 const MIN_SPLIT_REMAINDER_SEC = 60;
+const MANUAL_MERGE_MAX_BRIDGE_SEC = 60 * 60;
 
 interface SplitTimeOption {
   value: number;
@@ -233,20 +234,23 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved, onAdjustNigh
         isFirstSleep: seg.begin_ts === firstSleepStart,
         hasFollowingWake: realWakes.some(w => Math.abs(w.start - seg.end_ts) <= 60),
       })),
-      ...wakes.map(w => ({
-        id: `w${w.start}`,
-        kind: 'awake' as const,
-        start: w.start,
-        end: w.end,
-        left: pos(w.start),
-        width: ((w.end - w.start) / total) * 100,
-        label: w.response === 'asleep'
-          ? `Baby asleep (corrected) · ${formatDuration(w.duration_minutes)} · ${formatTime(w.start)}–${formatTime(w.end)}`
-          : w.response === 'false_start'
-            ? `False start ${formatDuration(w.duration_minutes)} · ${formatTime(w.start)}–${formatTime(w.end)}${w.source === 'parent' ? ' (you set this)' : ' (within 1st hr)'}`
-            : `Awake ${formatDuration(w.duration_minutes)} · ${formatTime(w.start)}–${formatTime(w.end)} · ${WAKE_STYLE[w.response].label}${w.source === 'parent' ? ' (you set this)' : ''}`,
-        wake: w,
-      })),
+      ...wakes.map(w => {
+        const clusteredNote = w.clustered_count && w.clustered_count > 1 ? ` · ${w.clustered_count} grouped visits` : '';
+        return {
+          id: `w${w.start}`,
+          kind: 'awake' as const,
+          start: w.start,
+          end: w.end,
+          left: pos(w.start),
+          width: ((w.end - w.start) / total) * 100,
+          label: w.response === 'asleep'
+            ? `Baby asleep (corrected) · ${formatDuration(w.duration_minutes)} · ${formatTime(w.start)}–${formatTime(w.end)}`
+            : w.response === 'false_start'
+              ? `False start ${formatDuration(w.duration_minutes)} · ${formatTime(w.start)}–${formatTime(w.end)}${clusteredNote}${w.source === 'parent' ? ' (you set this)' : ' (parent visit within 1st hr)'}`
+              : `Awake ${formatDuration(w.duration_minutes)} · ${formatTime(w.start)}–${formatTime(w.end)} · ${WAKE_STYLE[w.response].label}${clusteredNote}${w.source === 'parent' ? ' (you set this)' : ''}`,
+          wake: w,
+        };
+      }),
     ].sort((a, b) => a.start - b.start || (a.kind === 'sleep' ? -1 : 1));
 
     const checkIns = (sleepScore.details.check_ins ?? []).map(c => ({
@@ -524,6 +528,46 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved, onAdjustNigh
   const selectedBarManualAwakeOverrides = selectedBar?.kind === 'awake'
     ? awakeOverrides.filter(ov => ov.end > selectedBar.start && ov.start < selectedBar.end)
     : [];
+
+  // Nearby adjacent wakes (separated by <= 60m sleep bridge) for 1-tap manual reclustering
+  const prevBridgeBar = selectedBarIndex >= 2 ? bars[selectedBarIndex - 1] : null;
+  const prevWakeCandidate = selectedBarIndex >= 2 ? bars[selectedBarIndex - 2] : null;
+  const mergePrevWake =
+    canEdit &&
+    selectedBar?.kind === 'awake' &&
+    selectedBar.wake?.response !== 'asleep' &&
+    prevBridgeBar?.kind === 'sleep' &&
+    prevWakeCandidate?.kind === 'awake' &&
+    prevWakeCandidate.wake?.response !== 'asleep' &&
+    selectedBar.start - prevWakeCandidate.end <= MANUAL_MERGE_MAX_BRIDGE_SEC
+      ? prevWakeCandidate
+      : null;
+
+  const nextBridgeBar = selectedBarIndex >= 0 && selectedBarIndex + 2 < bars.length ? bars[selectedBarIndex + 1] : null;
+  const nextWakeCandidate = selectedBarIndex >= 0 && selectedBarIndex + 2 < bars.length ? bars[selectedBarIndex + 2] : null;
+  const mergeNextWake =
+    canEdit &&
+    selectedBar?.kind === 'awake' &&
+    selectedBar.wake?.response !== 'asleep' &&
+    nextBridgeBar?.kind === 'sleep' &&
+    nextWakeCandidate?.kind === 'awake' &&
+    nextWakeCandidate.wake?.response !== 'asleep' &&
+    nextWakeCandidate.start - selectedBar.end <= MANUAL_MERGE_MAX_BRIDGE_SEC
+      ? nextWakeCandidate
+      : null;
+
+  const mergeAdjacentWake = (bridgeStart: number, bridgeEnd: number, keepSelectedId: string) => {
+    const bridge = { start: bridgeStart, end: bridgeEnd };
+    const nextAwake = [...awakeOverrides, bridge];
+    const nextSleep = subtractRange(sleepOverrides, bridge);
+    void saveSplits(
+      {
+        awake_overrides: nextAwake,
+        ...(sleepOverrides.length > 0 && { sleep_overrides: nextSleep }),
+      },
+      keepSelectedId,
+    );
+  };
 
   return (
     <Card
@@ -911,6 +955,38 @@ export function SleepTimeline({ sleepScore, loading, baby, onSaved, onAdjustNigh
                 <button type="button" disabled={saving} className={chip(selectedBar.wake.response === 'taken_out')} onClick={() => relabel(selectedBar.wake!, 'taken_out')}>
                   Took baby out
                 </button>
+              </div>
+            )}
+
+            {(mergePrevWake || mergeNextWake) && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[10px] font-medium text-slate-400 dark:text-indigo-300/60">
+                  Combine nearby wake:
+                </span>
+                {mergePrevWake && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => mergeAdjacentWake(mergePrevWake.end, selectedBar.start, mergePrevWake.id)}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50/80 px-2 py-1 text-[11px] font-medium text-amber-800 transition hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                    title={`Merge with ${formatTime(mergePrevWake.start)} wake (${formatDuration((selectedBar.start - mergePrevWake.end) / 60)} apart)`}
+                  >
+                    <Merge size={11} />
+                    Merge with {formatTime(mergePrevWake.start)} ({formatDuration((selectedBar.start - mergePrevWake.end) / 60)} gap)
+                  </button>
+                )}
+                {mergeNextWake && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => mergeAdjacentWake(selectedBar.end, mergeNextWake.start, selectedBar.id)}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50/80 px-2 py-1 text-[11px] font-medium text-amber-800 transition hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                    title={`Merge with ${formatTime(mergeNextWake.start)} wake (${formatDuration((mergeNextWake.start - selectedBar.end) / 60)} apart)`}
+                  >
+                    <Merge size={11} />
+                    Merge with {formatTime(mergeNextWake.start)} ({formatDuration((mergeNextWake.start - selectedBar.end) / 60)} gap)
+                  </button>
+                )}
               </div>
             )}
 

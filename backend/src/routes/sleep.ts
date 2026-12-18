@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as nanit from '../services/nanit-client.js';
-import { applyAnnotation, getAdjustedAgeMonths, normalizeSleepOverrides, pickMainNight, scoreNight } from '../services/sleep-scorer.js';
+import { getAdjustedAgeMonths, normalizeSleepOverrides, pickMainNight, prepareNight, scoreNight } from '../services/sleep-scorer.js';
 import { getNightsForWindow, loadScoredNights, scoreWindow, toHistoryPoint } from '../services/night-history.js';
 import { getWindowActivity, type WakeResponse } from '../services/night-activity.js';
 import { localDateStr, localNow, nightId, nightWindowFromDateStr, parseHourParam, parseOptionalHourParam } from '../services/night-windows.js';
@@ -9,7 +9,7 @@ import { handleRouteError } from '../middleware/errorHandler.js';
 import * as store from '../services/store.js';
 import { consumeAiBudget } from '../services/ai-budget.js';
 import { getBabyProfile, profilePromptBlock } from '../services/baby-context.js';
-import { getAllTimeSleepRecords, markSleepRecordDateStale } from '../services/sleep-records.js';
+import { getAllTimeSleepRecords, getAllTimeTrendPoints, markSleepRecordDateStale } from '../services/sleep-records.js';
 import { applySleepFactorCarryover, resolveNightSleepFactors } from '../services/sleep-factors.js';
 import type { SleepAnnotation, SleepOverrideInterval } from '../types/app.js';
 import type { ScheduleRecommendation } from '../services/schedule-optimizer.js';
@@ -91,11 +91,11 @@ router.get('/:babyUid/sleep/score', requireToken, async (req, res) => {
       const isMain = raw === main;
       const id = isMain ? nightId(babyUid, date) : `${nightId(babyUid, date)}:alt${++altIndex}`;
       const annotation = await store.getAnnotation(babyUid, id).catch(() => null);
-      const adjusted = applyAnnotation(raw, annotation);
       const resolvedFactors = isMain
         ? await resolveNightSleepFactors(babyUid, date, annotation)
         : null;
       const effectiveAnnotation = resolvedFactors?.annotation ?? annotation;
+      const { night: adjusted } = prepareNight(raw, effectiveAnnotation, activity);
       return {
         night_id: id,
         is_main: isMain,
@@ -144,12 +144,17 @@ router.get('/:babyUid/sleep/factors', requireToken, async (req, res) => {
   }
 });
 
-// Multi-night trend
+// Multi-night trend (supports numeric `days` or `days=all` for full cached history)
 router.get('/:babyUid/sleep/trend', requireToken, async (req, res) => {
   try {
     const p = rangeParams(req, 7);
     if (!p.birthdate) {
       res.status(400).json({ error: 'bad_request', message: 'birthdate query param required' });
+      return;
+    }
+    if (String(req.query.days).toLowerCase() === 'all') {
+      const trend = await getAllTimeTrendPoints(p);
+      res.json({ trend });
       return;
     }
     const nights = await loadScoredNights(p);

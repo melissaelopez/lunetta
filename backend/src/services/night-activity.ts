@@ -44,6 +44,8 @@ export interface WakeDetail {
   source: 'nanit' | 'parent';
   /** Times of parent events during the wake. */
   visit_times: number[];
+  /** Number of adjacent parent-assisted mini-wakes auto-clustered into this single wake (>1 when clustered). */
+  clustered_count?: number;
 }
 
 /** A parent check while the baby was asleep (e.g. a peek before the parents' own bedtime). */
@@ -74,13 +76,17 @@ export function classifyWakes(
     if (override) {
       return { ...g, response: override, source: 'parent' as const, visit_times: visits.map(v => v.time) };
     }
+    const isEarlyFirstHour = typeof nightStart === 'number' && g.start > nightStart && g.start - nightStart <= FALSE_START_WINDOW_SEC;
     let response: WakeResponse;
-    if (typeof nightStart === 'number' && g.start > nightStart && g.start - nightStart <= FALSE_START_WINDOW_SEC) {
-      response = 'false_start';
-    } else if (!activity?.covered) response = 'unknown';
-    else if (visits.some(v => REMOVED_KEYS.has(v.key))) response = 'taken_out';
-    else if (visits.length > 0) response = 'parent_visit';
-    else response = 'self_settled';
+    if (!activity?.covered) {
+      response = 'unknown';
+    } else if (visits.length > 0) {
+      if (isEarlyFirstHour) response = 'false_start';
+      else if (visits.some(v => REMOVED_KEYS.has(v.key))) response = 'taken_out';
+      else response = 'parent_visit';
+    } else {
+      response = 'self_settled';
+    }
     return { ...g, response, source: 'nanit' as const, visit_times: visits.map(v => v.time) };
   });
 }

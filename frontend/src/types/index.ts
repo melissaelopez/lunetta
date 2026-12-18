@@ -50,6 +50,7 @@ export interface WakeDetail {
   response: WakeResponse;
   source: 'nanit' | 'parent';
   visit_times: number[];
+  clustered_count?: number;
 }
 
 /** A parent visit while the baby was asleep. */

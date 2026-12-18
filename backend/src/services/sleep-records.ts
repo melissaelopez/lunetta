@@ -134,6 +134,10 @@ async function scoreDate(
         score: scored.score.total_score,
         longest_stretch_minutes: scored.score.details.longest_stretch_minutes,
         total_sleep_minutes: scored.score.details.total_sleep_minutes,
+        wake_count: scored.score.details.wake_count,
+        self_settled_wakes: scored.score.expectations.self_settled_wakes,
+        parent_visit_wakes: scored.score.expectations.parent_visit_wakes,
+        unknown_wakes: scored.score.expectations.unknown_wakes,
       },
     };
   } catch (err: any) {
@@ -167,10 +171,10 @@ export async function markSleepRecordDateStale(babyUid: string, date: string): P
  * to the start of the baby's Nanit history (up to 365 days / birthdate), and
  * subsequent visits only score new completed nights or recently edited nights.
  */
-export async function getAllTimeSleepRecords(
+async function loadAllTimeNightSummaries(
   p: Omit<RangeParams, 'days' | 'beforeDate'>,
   opts: { force?: boolean } = {},
-): Promise<AllTimeSleepRecords> {
+): Promise<{ nights: Record<string, NightRecordSummary>; yesterday: string; updatedAt: number }> {
   const babySettings = p.normalWakeMinutes === undefined
     ? await store.getBabySettings(p.babyUid).catch(() => null)
     : null;
@@ -185,10 +189,10 @@ export async function getAllTimeSleepRecords(
   const earliestAllowed = birth && birth > minByWindow ? birth : minByWindow;
 
   if (earliestAllowed > yesterday) {
-    return computeAllTimeRecords([], Date.now());
+    return { nights: {}, yesterday, updatedAt: Date.now() };
   }
 
-  const settingsKey = `v4|${birth ?? p.birthdate}|${p.prematureWeeks}|${p.bedtimeHour}|${p.wakeHour}|${p.tzOffset}|${normalWakeMinutes ?? 'default'}`;
+  const settingsKey = `v7|${birth ?? p.birthdate}|${p.prematureWeeks}|${p.bedtimeHour}|${p.wakeHour}|${p.tzOffset}|${normalWakeMinutes ?? 'default'}`;
   const existing = opts.force ? null : await store.getSleepRecordsCache(p.babyUid).catch(() => null);
   const cacheValid = !!(existing && existing.settings_key === settingsKey);
 
@@ -303,5 +307,75 @@ export async function getAllTimeSleepRecords(
     });
   }
 
-  return computeAllTimeRecords(Object.values(nights), dirty ? now : (existing?.updated_at ?? now));
+  return { nights, yesterday, updatedAt: dirty ? now : (existing?.updated_at ?? now) };
+}
+
+export async function getAllTimeSleepRecords(
+  p: Omit<RangeParams, 'days' | 'beforeDate'>,
+  opts: { force?: boolean } = {},
+): Promise<AllTimeSleepRecords> {
+  const { nights, updatedAt } = await loadAllTimeNightSummaries(p, opts);
+  return computeAllTimeRecords(Object.values(nights), updatedAt);
+}
+
+export interface AllTimeTrendPoint {
+  date: string;
+  score: number | null;
+  total_sleep_minutes: number | null;
+  longest_stretch_minutes: number | null;
+  wake_count?: number;
+  self_settled_wakes: number | null;
+  parent_visit_wakes: number | null;
+  unknown_wakes: number | null;
+}
+
+/** Build a continuous daily trend series from the earliest recorded night through `endDate`. */
+export function buildAllTimeTrendSeries(
+  nights: Record<string, NightRecordSummary>,
+  endDate: string,
+): AllTimeTrendPoint[] {
+  const dates = Object.keys(nights).sort();
+  if (dates.length === 0) return [];
+  const startDate = dates[0];
+  const finalDate = dates[dates.length - 1] > endDate ? dates[dates.length - 1] : endDate;
+
+  const series: AllTimeTrendPoint[] = [];
+  let cursor = startDate;
+  let guard = 0;
+  while (cursor <= finalDate && guard <= MAX_SCAN_DAYS + 2) {
+    const n = nights[cursor];
+    if (n) {
+      series.push({
+        date: cursor,
+        score: n.score,
+        total_sleep_minutes: n.total_sleep_minutes,
+        longest_stretch_minutes: n.longest_stretch_minutes,
+        wake_count: n.wake_count ?? ((n.self_settled_wakes ?? 0) + (n.parent_visit_wakes ?? 0) + (n.unknown_wakes ?? 0)),
+        self_settled_wakes: n.self_settled_wakes ?? 0,
+        parent_visit_wakes: n.parent_visit_wakes ?? 0,
+        unknown_wakes: n.unknown_wakes ?? 0,
+      });
+    } else {
+      series.push({
+        date: cursor,
+        score: null,
+        total_sleep_minutes: null,
+        longest_stretch_minutes: null,
+        self_settled_wakes: null,
+        parent_visit_wakes: null,
+        unknown_wakes: null,
+      });
+    }
+    cursor = shiftDateStr(cursor, 1);
+    guard++;
+  }
+  return series;
+}
+
+/** All-time daily trend series backed by the same incremental cache as All-Time Highs. */
+export async function getAllTimeTrendPoints(
+  p: Omit<RangeParams, 'days' | 'beforeDate'>,
+): Promise<AllTimeTrendPoint[]> {
+  const { nights, yesterday } = await loadAllTimeNightSummaries(p);
+  return buildAllTimeTrendSeries(nights, yesterday);
 }

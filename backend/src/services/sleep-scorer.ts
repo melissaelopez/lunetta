@@ -284,6 +284,13 @@ function mergeOverlappingSegments(segments: NanitCalendarEntry[]): NanitCalendar
 const SLIVER_SNAP_SEC = 60;
 
 /**
+ * Max brief sleep bridge (seconds) between consecutive parent-assisted wakes to
+ * auto-cluster them into a single wake session (e.g. multiple check-ins / put-downs
+ * within ~15-20 minutes counting as 1 wake and 1 penalty).
+ */
+export const PARENT_WAKE_CLUSTER_BRIDGE_SEC = 15 * 60;
+
+/**
  * Subtract parent-marked awake intervals from merged sleep segments.
  * Near-edge boundaries (<60s from a segment's start or end) snap to the edge
  * so minute-level edits never leave phantom 0m sleep slivers.
@@ -419,6 +426,76 @@ export function applyAnnotation(night: NightSummary, annotation?: SleepAnnotatio
   return summarizeNight(segs);
 }
 
+function isParentAssistedWake(wake: WakeDetail): boolean {
+  return (
+    wake.response === 'parent_visit' ||
+    wake.response === 'taken_out' ||
+    (wake.response === 'false_start' && (wake.visit_times.length > 0 || wake.source === 'parent'))
+  );
+}
+
+/**
+ * Auto-cluster fragmented parent-assisted wake sessions:
+ * when consecutive parent-assisted wakes are separated only by a brief sleep
+ * bridge (<= 15 minutes), merge them into a single wake block so a multi-step
+ * settling session counts as 1 wake and 1 penalty instead of 2–3.
+ *
+ * Respects parent intent: never merges across a bridge that overlaps an
+ * explicit `sleep_overrides` interval (so manually splitting a block stays split).
+ */
+export function prepareNight(
+  rawNight: NightSummary,
+  annotation?: SleepAnnotation | null,
+  activity?: WindowActivity | null,
+): { night: NightSummary; clusterCounts: Map<number, number> } {
+  const baseNight = applyAnnotation(rawNight, annotation);
+  const clusterCounts = new Map<number, number>();
+  if (baseNight.gaps.length < 2 || !activity?.covered) {
+    return { night: baseNight, clusterCounts };
+  }
+
+  const initialWakes = classifyWakes(baseNight.gaps, activity, annotation?.wake_overrides, baseNight.night_start);
+  const explicitSleepOverrides = normalizeSleepOverrides(annotation?.sleep_overrides);
+  const bridgesToAbsorb: SleepOverrideInterval[] = [];
+
+  let i = 0;
+  while (i < initialWakes.length) {
+    if (!isParentAssistedWake(initialWakes[i])) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < initialWakes.length && isParentAssistedWake(initialWakes[j + 1])) {
+      const bridgeStart = initialWakes[j].end;
+      const bridgeEnd = initialWakes[j + 1].start;
+      const bridgeSec = bridgeEnd - bridgeStart;
+      if (bridgeSec <= 0 || bridgeSec > PARENT_WAKE_CLUSTER_BRIDGE_SEC) break;
+      const explicitlyMarkedAsleep = explicitSleepOverrides.some(
+        ov => ov.end > bridgeStart && ov.start < bridgeEnd,
+      );
+      if (explicitlyMarkedAsleep) break;
+      bridgesToAbsorb.push({ start: bridgeStart, end: bridgeEnd });
+      j++;
+    }
+    if (j > i) {
+      clusterCounts.set(Math.round(initialWakes[i].start), j - i + 1);
+    }
+    i = j + 1;
+  }
+
+  if (bridgesToAbsorb.length === 0) {
+    return { night: baseNight, clusterCounts };
+  }
+
+  const mergedBase = mergeOverlappingSegments(baseNight.sleep_segments);
+  const clusteredSegs = subtractAwakeOverrides(mergedBase, bridgesToAbsorb);
+  if (clusteredSegs.length === 0) {
+    return { night: baseNight, clusterCounts: new Map() };
+  }
+  const normalized = clusteredSegs.map(s => ({ ...s, duration: s.end_ts - s.begin_ts }));
+  return { night: summarizeNight(normalized), clusterCounts };
+}
+
 // ===== SCORING =====
 
 export interface ScoreOptions {
@@ -509,8 +586,11 @@ export const FALSE_START_PENALTY_POINTS = 2;
 
 export function scoreNight(rawNight: NightSummary, opts: ScoreOptions): SleepScoreBreakdown {
   const { birthdate, prematureWeeks = 0, annotation, tzOffset = 0, bedtimeHour, normalWakeMinutes: customNormalWakeMinutes, activity } = opts;
-  const night = applyAnnotation(rawNight, annotation);
-  const wakes = classifyWakes(night.gaps, activity, annotation?.wake_overrides, night.night_start);
+  const { night, clusterCounts } = prepareNight(rawNight, annotation, activity);
+  const wakes = classifyWakes(night.gaps, activity, annotation?.wake_overrides, night.night_start).map(w => {
+    const count = clusterCounts.get(Math.round(w.start));
+    return count && count > 1 ? { ...w, clustered_count: count } : w;
+  });
   const counts = wakeCounts(wakes);
 
   // Score against the age the baby was on that night, not today

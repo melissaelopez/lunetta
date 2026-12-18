@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { applyAnnotation, buildNightSummaries, longestStretchMinutes, normalizeSleepOverrides, scoreNight } from '../src/services/sleep-scorer.js';
+import { applyAnnotation, buildNightSummaries, longestStretchMinutes, normalizeSleepOverrides, prepareNight, scoreNight } from '../src/services/sleep-scorer.js';
 import { classifyWakes, type WindowActivity } from '../src/services/night-activity.js';
 import type { NanitCalendarEntry } from '../src/types/nanit.js';
 import type { SleepAnnotation } from '../src/types/app.js';
@@ -492,17 +492,88 @@ test('awake block within first hour auto-classifies as false_start (-2 pts, excl
   assert.equal(overriddenToFalseStart.expectations.excess_wake_penalty, 0);
   assert.equal(overriddenToFalseStart.continuity_score, 36);
 
-  // Exact 60-minute boundary: +60m -> false_start, +61m -> regular wake
+  // Early wake within 1st hour WITHOUT parent intervention classifies as self_settled (0 penalty, bridges stretch)
+  const noVisitActivity: WindowActivity = {
+    covered: true,
+    events: s.activity.events.filter(e => e.key !== 'VISIT'),
+  };
+  const selfSettledEarly = scoreNight(night, baseScoreOpts(noVisitActivity));
+  assert.equal(selfSettledEarly.details.wakes[0].response, 'self_settled');
+  assert.equal(selfSettledEarly.expectations.false_start_wakes, 0);
+  assert.equal(selfSettledEarly.expectations.false_start_penalty, 0);
+  assert.equal(selfSettledEarly.expectations.excess_wake_penalty, 0);
+  assert.equal(selfSettledEarly.details.longest_stretch_minutes, Math.round((s.calendar[2].end_ts - s.calendar[0].begin_ts) / 60));
+
+  // Exact 60-minute boundary: +60m with VISIT -> false_start, +60m without VISIT -> self_settled, +61m with VISIT -> parent_visit
   const nightStart = 1757979000;
-  const boundaryWakes = classifyWakes(
+  const boundaryWithVisit = classifyWakes(
     [
       { start: nightStart + 3600, end: nightStart + 4200, duration_minutes: 10 },
       { start: nightStart + 3660, end: nightStart + 4260, duration_minutes: 10 },
     ],
-    { covered: true, events: [] },
+    {
+      covered: true,
+      events: [
+        { key: 'VISIT', time: nightStart + 3660 },
+      ],
+    },
     null,
     nightStart,
   );
-  assert.equal(boundaryWakes[0].response, 'false_start');
-  assert.equal(boundaryWakes[1].response, 'self_settled');
+  assert.equal(boundaryWithVisit[0].response, 'false_start');
+  assert.equal(boundaryWithVisit[1].response, 'parent_visit');
+
+  const boundaryNoVisit = classifyWakes(
+    [{ start: nightStart + 3600, end: nightStart + 4200, duration_minutes: 10 }],
+    { covered: true, events: [{ key: 'FELL_ASLEEP', time: nightStart }] },
+    null,
+    nightStart,
+  );
+  assert.equal(boundaryNoVisit[0].response, 'self_settled');
+});
+
+test('consecutive parent-assisted wakes separated by <=15m auto-cluster into 1 wake while >15m stay separate and manual splits/merges are respected', () => {
+  const s = fixture.scenarios.clustered_parent_visit_session;
+  const [night] = buildNightSummaries(s.calendar);
+
+  // Three mini-wakes separated by 6m and 7m auto-cluster into 1 (24m, taken_out due to REMOVED),
+  // while the 4th wake after a 20m bridge stays separate -> 2 total wakes instead of 4!
+  const { night: prepared } = prepareNight(night, null, s.activity);
+  assert.equal(prepared.gaps.length, 2);
+  assert.equal(prepared.gaps[0].duration_minutes, 24);
+  assert.equal(prepared.gaps[1].duration_minutes, 6);
+
+  const scored = scoreNight(night, baseScoreOpts(s.activity));
+  assert.equal(scored.details.wake_count, 2);
+  assert.equal(scored.expectations.parent_visit_wakes, 2);
+  assert.equal(scored.expectations.excess_wake_penalty, 15); // 2 wakes (-5 -10), NOT 4 wakes (-40)
+  assert.equal(scored.details.wakes[0].clustered_count, 3);
+  assert.equal(scored.details.wakes[0].response, 'taken_out');
+  assert.equal(scored.details.wakes[0].visit_times.length, 3);
+  assert.equal(scored.details.wakes[1].clustered_count, undefined);
+  assert.equal(scored.details.wakes[1].response, 'parent_visit');
+
+  // Explicit manual split (`sleep_overrides` on the 6m bridge) prevents auto-clustering across that bridge
+  const keepSplitAnnotation: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    sleep_overrides: [{ start: s.calendar[1].begin_ts, end: s.calendar[1].end_ts }],
+    updated_at: 1758020000000,
+  };
+  const keptSplit = scoreNight(night, baseScoreOpts(s.activity, keepSplitAnnotation));
+  assert.equal(keptSplit.details.wake_count, 3);
+  assert.equal(keptSplit.details.wakes[0].clustered_count, undefined);
+  assert.equal(keptSplit.details.wakes[1].clustered_count, 2);
+
+  // Manual merge (`awake_overrides` covering the 20m bridge) combines the remaining separate wake into 1 single wake (-5)
+  const manualMergeAnnotation: SleepAnnotation = {
+    session_id: 'fixture-baby-001:2025-09-15',
+    baby_uid: 'fixture-baby-001',
+    awake_overrides: [{ start: s.calendar[3].begin_ts, end: s.calendar[3].end_ts }],
+    updated_at: 1758020000000,
+  };
+  const manuallyMerged = scoreNight(night, baseScoreOpts(s.activity, manualMergeAnnotation));
+  assert.equal(manuallyMerged.details.wake_count, 1);
+  assert.equal(manuallyMerged.expectations.parent_visit_wakes, 1);
+  assert.equal(manuallyMerged.expectations.excess_wake_penalty, 5);
 });

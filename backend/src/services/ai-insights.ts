@@ -155,7 +155,7 @@ const SYSTEM_PROMPT = `You are a pediatric sleep analyst inside a baby-monitor a
 Each night wake is labeled with how it ended, from the camera's parent-detection (or the parent's own correction):
 - SELF-SETTLED: no parent came to the crib. The baby resettled on their own. Treat this as a skill to praise, even when the wake was long. Never advise the parent to wait, pause, or delay before responding to a self-settled wake, and never imply they responded. If a self-settled wake was long, look for causes in the schedule (daytime naps, wake window before bed, bedtime, early-night overtiredness, developmental leaps) rather than in the parent's response.
 - PARENT VISIT / TAKEN OUT: a parent went in. Only for these may you comment on how the parent responded.
-- FALSE START: woke within the first hour after bedtime (or confirmed by parent). False starts are NOT counted in the night wake count and carry only a small −2 pt penalty; they commonly reflect bedtime timing or last wake-window pressure (overtiredness or undertiredness) rather than middle-of-the-night sleep disruption.
+- FALSE START: parent-assisted wake within the first hour after bedtime (or confirmed by parent). False starts are NOT counted in the night wake count and carry only a small −2 pt penalty; they commonly reflect bedtime timing or last wake-window pressure (overtiredness or undertiredness) rather than middle-of-the-night sleep disruption.
 - UNKNOWN: the camera has no visit data for this wake. Do not assume either way.
 A "check-in" is a parent visit while the baby was asleep (e.g. a peek before the parents' own bedtime); it is not a response to a wake. Mention one only if a wake started within a few minutes after it.
 When the parent has logged nightly "Sleep factors" (such as arms-in vs. arms-out swaddle, Halo Swaddle Sleep Sack, Halo Easy Transition Sleep Sack, dream feed, reflux/upright time, etc.) or qualitative night notes (such as how a dream feed or bedtime went) across this night or recent nights, factor them directly into your explanation and call out meaningful comparisons or correlations with sleep duration, longest stretch, or wakes.`;
@@ -165,7 +165,7 @@ const RESPONSE_LABEL: Record<WakeDetail['response'], string> = {
   parent_visit: 'PARENT VISIT',
   taken_out: 'TAKEN OUT by parent',
   asleep: 'BABY ASLEEP (false wake corrected by parent)',
-  false_start: 'FALSE START (within 1st hr of bedtime; −2 pts, not counted as a night wake)',
+  false_start: 'FALSE START (parent visit within 1st hr of bedtime; −2 pts, not counted as a night wake)',
   unknown: 'UNKNOWN (no camera visit data)',
 };
 
@@ -177,11 +177,12 @@ export function describeWakes(wakes: WakeDetail[], fmt: (t: number) => string): 
     .filter(w => w.response !== 'asleep')
     .map(w => {
       const by = w.source === 'parent' ? ', confirmed by parent' : '';
+      const clustered = w.clustered_count && w.clustered_count > 1 ? ` (${w.clustered_count} clustered visits)` : '';
       const visits = w.response !== 'self_settled' && w.visit_times.length ? `; parent at crib ${w.visit_times.map(fmt).join(', ')}` : '';
       const prefix = w.response === 'false_start'
         ? `False start #${++falseStartNum}`
         : `Wake #${++wakeNum}`;
-      return `  ${prefix}: ${fmt(w.start)}, lasted ${Math.round(w.duration_minutes)} minutes, ${RESPONSE_LABEL[w.response]}${by}${visits}`;
+      return `  ${prefix}: ${fmt(w.start)}, lasted ${Math.round(w.duration_minutes)} minutes, ${RESPONSE_LABEL[w.response]}${clustered}${by}${visits}`;
     })
     .join('\n');
 }
